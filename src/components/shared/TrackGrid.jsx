@@ -6,8 +6,8 @@ export default function TrackGrid({
   favorites,
   toggleFavorite,
   addQueue,
-  playlists = [],
-  onAddToPlaylist
+  onAddToPlaylist,
+  onRemoveFromPlaylist = undefined
 }) {
   if (!tracks?.length) {
     return <div className="empty-state">No tracks to show yet. Search for a song above.</div>;
@@ -23,8 +23,8 @@ export default function TrackGrid({
           isFavorite={favorites.some((x) => x.id === track.id)}
           onFavorite={toggleFavorite}
           onQueue={addQueue}
-          hasPlaylist={playlists.length > 0}
           onAddToPlaylist={onAddToPlaylist}
+          onRemoveFromPlaylist={onRemoveFromPlaylist}
         />
       ))}
     </div>

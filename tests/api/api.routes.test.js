@@ -115,4 +115,38 @@ describe("Backend API routes", () => {
     expect(res.status).toBe(200);
     expect(res.body.items).toHaveLength(1);
   });
+
+  it("GET /api/lyrics validates query, returns synced lyrics, and caches results", async () => {
+    const lyricsFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        trackName: "Hati-Hati di Jalan",
+        artistName: "Tulus",
+        syncedLyrics: "[00:10.00] Perjalanan membawamu",
+        plainLyrics: "Perjalanan membawamu",
+        instrumental: false
+      })
+    });
+
+    const { app } = createTestApp({ fetchImpl: lyricsFetch });
+
+    const invalid = await request(app).get("/api/lyrics");
+    expect(invalid.status).toBe(400);
+
+    const first = await request(app).get(
+      "/api/lyrics?title=Tulus+-+Hati-Hati+di+Jalan+(Official+Video)&artist=TulusVEVO"
+    );
+    expect(first.status).toBe(200);
+    expect(first.body.found).toBe(true);
+    expect(first.body.syncedLyrics).toContain("Perjalanan membawamu");
+    expect(lyricsFetch).toHaveBeenCalledTimes(1);
+
+    const second = await request(app).get(
+      "/api/lyrics?title=Tulus+-+Hati-Hati+di+Jalan+(Official+Video)&artist=TulusVEVO"
+    );
+    expect(second.status).toBe(200);
+    expect(second.body.cached).toBe(true);
+    expect(lyricsFetch).toHaveBeenCalledTimes(1);
+  });
 });

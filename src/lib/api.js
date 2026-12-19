@@ -40,3 +40,13 @@ export const getTrending = (region = DEFAULT_REGION) =>
  */
 export const getRecommendations = (seed) =>
   apiRequest(`/api/recommend?seed=${encodeURIComponent(seed)}`);
+
+/**
+ * @param {{ title: string, artist?: string, duration?: number }} params
+ */
+export const getLyrics = ({ title, artist, duration }) => {
+  const params = new URLSearchParams({ title });
+  if (artist) params.set("artist", artist);
+  if (duration && duration > 0) params.set("duration", String(Math.round(duration)));
+  return apiRequest(`/api/lyrics?${params.toString()}`);
+};

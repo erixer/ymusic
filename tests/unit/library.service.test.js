@@ -4,10 +4,12 @@ import {
   createPlaylistItem,
   deletePlaylistItem,
   enqueueTrack,
+  recordRecentlyPlayed,
   removeQueueTrack,
   removeTrackFromPlaylist,
   selectNextTrack,
-  toggleFavoriteTrack
+  toggleFavoriteTrack,
+  toggleTrackInPlaylist
 } from "../../src/services/library.service.js";
 
 const trackA = {
@@ -76,5 +78,21 @@ describe("library.service", () => {
 
     expect(removeQueueTrack(q, 0)).toHaveLength(1);
     expect(selectNextTrack([], false)).toEqual({ next: null, remaining: [] });
+  });
+
+  it("records recently played tracks deduplicated at top and toggles playlist membership", () => {
+    let recent = recordRecentlyPlayed([], trackA);
+    recent = recordRecentlyPlayed(recent, trackB);
+    recent = recordRecentlyPlayed(recent, trackA);
+    expect(recent.map((t) => t.id)).toEqual([trackA.id, trackB.id]);
+
+    const { playlists, created } = createPlaylistItem([], "Road Trip");
+    const added = toggleTrackInPlaylist(playlists, created.id, trackA);
+    expect(added.added).toBe(true);
+    expect(added.playlists[0].tracks).toHaveLength(1);
+
+    const removed = toggleTrackInPlaylist(added.playlists, created.id, trackA);
+    expect(removed.added).toBe(false);
+    expect(removed.playlists[0].tracks).toHaveLength(0);
   });
 });

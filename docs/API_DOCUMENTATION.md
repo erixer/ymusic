@@ -79,6 +79,29 @@ Returns music recommendations based on a search seed.
   - `seed` (optional, default `"popular music Indonesia"`): string, 2–100 characters
 - **Response `200 OK`**: `{ "items": [ ... ], "cached": true|false }`
 
+### `GET /api/lyrics`
+Fetches synced (LRC) and plain lyrics from LRCLIB for the currently playing track with in-memory caching (`server/services/lyrics.service.js`).
+
+- **Auth**: Optional Bearer JWT
+- **Rate Limit**: General `/api` limiter
+- **Query Parameters** (`server/validators/lyrics.validator.js`):
+  - `title` (required): string, 1–200 characters (YouTube noise tags like `(Official Video)` are cleaned automatically)
+  - `artist` (optional): string, max 120 characters
+  - `duration` (optional): positive number in seconds
+- **Response `200 OK`**:
+```json
+{
+  "found": true,
+  "trackName": "Hati-Hati di Jalan",
+  "artistName": "Tulus",
+  "syncedLyrics": "[00:10.00] ...",
+  "plainLyrics": "...",
+  "instrumental": false,
+  "source": "lrclib",
+  "cached": false
+}
+```
+
 ### `POST /api/audit`
 Ingests a validated client-side security or user activity audit event.
 

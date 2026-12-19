@@ -1,5 +1,6 @@
 import { ExternalServiceError, ServiceUnavailableError } from "../utils/errors.js";
 import { isValidYouTubeVideoId, sanitizeExternalUrl } from "../utils/sanitize.js";
+import { deduplicateTracks } from "../repositories/catalog.repository.js";
 
 /**
  * Maps a YouTube search.list item to the canonical MusicFlow Track shape.
@@ -45,16 +46,24 @@ export function mapVideoItem(v) {
 }
 
 /**
- * Service encapsulating YouTube Data API v3 calls with server-only API key and response caching.
+ * Service encapsulating YouTube Data API v3 calls with DB-first deduplicated persistence
+ * and fast in-memory caching. Once data is stored in the database, subsequent requests
+ * are served directly from the database without calling YouTube again.
  * Never caches or intercepts video/audio streams.
  */
 export class YouTubeService {
   /**
-   * @param {{ apiKey: string, cache: import("./cache.service.js").CacheService, fetchImpl?: typeof fetch }} options
+   * @param {{
+   *   apiKey: string,
+   *   cache: import("./cache.service.js").CacheService,
+   *   catalogRepository?: import("../repositories/catalog.repository.js").CatalogRepository,
+   *   fetchImpl?: typeof fetch
+   * }} options
    */
-  constructor({ apiKey, cache, fetchImpl = fetch }) {
+  constructor({ apiKey, cache, catalogRepository, fetchImpl = fetch }) {
     this.apiKey = apiKey;
     this.cache = cache;
+    this.catalogRepository = catalogRepository || null;
     this.fetchImpl = fetchImpl;
   }
 
@@ -93,9 +102,23 @@ export class YouTubeService {
    * @param {{ q: string, pageToken?: string }} params
    */
   async search({ q, pageToken }) {
-    const key = `search:${q.toLowerCase()}:${pageToken || ""}`;
-    const hit = this.cache.get(key);
-    if (hit) return { ...hit, cached: true };
+    const normalized = q.toLowerCase();
+    const key = `search:${normalized}:${pageToken || ""}`;
+
+    const memHit = this.cache.get(key);
+    if (memHit) return { ...memHit, cached: true };
+
+    if (this.catalogRepository) {
+      const dbHit = await this.catalogRepository.findQuery(key);
+      if (dbHit) {
+        const result = {
+          items: dbHit.items,
+          nextPageToken: dbHit.nextPageToken ?? null
+        };
+        this.cache.set(key, result);
+        return { ...result, cached: true, source: "database" };
+      }
+    }
 
     const data = await this.request("search", {
       part: "snippet",
@@ -110,12 +133,22 @@ export class YouTubeService {
       pageToken
     });
 
+    const items = deduplicateTracks((data.items || []).map(mapSearchItem).filter(Boolean));
     const result = {
-      items: (data.items || []).map(mapSearchItem).filter(Boolean),
+      items,
       nextPageToken: data.nextPageToken || null
     };
+
+    await this.catalogRepository?.saveQuery({
+      cacheKey: key,
+      queryType: "search",
+      queryValue: normalized,
+      items,
+      nextPageToken: result.nextPageToken
+    });
+
     this.cache.set(key, result);
-    return result;
+    return { ...result, source: "youtube" };
   }
 
   /**
@@ -123,8 +156,18 @@ export class YouTubeService {
    */
   async getTrending({ region }) {
     const key = `trending:${region}`;
-    const hit = this.cache.get(key);
-    if (hit) return { ...hit, cached: true };
+
+    const memHit = this.cache.get(key);
+    if (memHit) return { ...memHit, cached: true };
+
+    if (this.catalogRepository) {
+      const dbHit = await this.catalogRepository.findQuery(key);
+      if (dbHit) {
+        const result = { items: dbHit.items };
+        this.cache.set(key, result);
+        return { ...result, cached: true, source: "database" };
+      }
+    }
 
     const data = await this.request("videos", {
       part: "snippet,contentDetails,statistics,status",
@@ -134,23 +177,44 @@ export class YouTubeService {
       maxResults: 24
     });
 
-    const items = (data.items || [])
-      .filter((v) => v?.status?.embeddable !== false)
-      .map(mapVideoItem)
-      .filter(Boolean);
+    const items = deduplicateTracks(
+      (data.items || [])
+        .filter((v) => v?.status?.embeddable !== false)
+        .map(mapVideoItem)
+        .filter(Boolean)
+    );
 
     const result = { items };
+
+    await this.catalogRepository?.saveQuery({
+      cacheKey: key,
+      queryType: "trending",
+      queryValue: region,
+      items
+    });
+
     this.cache.set(key, result);
-    return result;
+    return { ...result, source: "youtube" };
   }
 
   /**
    * @param {{ seed: string }} params
    */
   async getRecommendations({ seed }) {
-    const key = `recommend:${seed.toLowerCase()}`;
-    const hit = this.cache.get(key);
-    if (hit) return { ...hit, cached: true };
+    const normalized = seed.toLowerCase();
+    const key = `recommend:${normalized}`;
+
+    const memHit = this.cache.get(key);
+    if (memHit) return { ...memHit, cached: true };
+
+    if (this.catalogRepository) {
+      const dbHit = await this.catalogRepository.findQuery(key);
+      if (dbHit) {
+        const result = { items: dbHit.items };
+        this.cache.set(key, result);
+        return { ...result, cached: true, source: "database" };
+      }
+    }
 
     const data = await this.request("search", {
       part: "snippet",
@@ -164,10 +228,17 @@ export class YouTubeService {
       order: "relevance"
     });
 
-    const result = {
-      items: (data.items || []).map(mapSearchItem).filter(Boolean)
-    };
+    const items = deduplicateTracks((data.items || []).map(mapSearchItem).filter(Boolean));
+    const result = { items };
+
+    await this.catalogRepository?.saveQuery({
+      cacheKey: key,
+      queryType: "recommend",
+      queryValue: normalized,
+      items
+    });
+
     this.cache.set(key, result);
-    return result;
+    return { ...result, source: "youtube" };
   }
 }

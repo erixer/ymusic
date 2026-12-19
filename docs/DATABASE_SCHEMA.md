@@ -99,6 +99,19 @@ erDiagram
 - `created_at`: `timestamptz not null default now()`
 - Indexes: `idx_audit_logs_actor_created_at`, `idx_audit_logs_action_created_at`, `idx_audit_logs_created_at`
 
+### `public.youtube_tracks`
+Deduplicated persistent YouTube track metadata (`video_id` primary key prevents duplicate tracks):
+- `video_id`: `text primary key check (video_id ~ '^[a-zA-Z0-9_-]{11}$')`
+- `title`, `channel_title`, `description`, `thumbnail`, `published_at`, `view_count`, `url`, `created_at`
+- GIN full-text index: `idx_youtube_tracks_title`
+
+### `public.youtube_query_cache`
+Persistent query-to-track-IDs mapping (`cache_key` primary key prevents re-fetching stored queries from YouTube):
+- `cache_key`: `text primary key` (e.g. `search:lofi:`, `trending:ID`, `recommend:...`)
+- `query_type`: `text not null check (query_type in ('search', 'trending', 'recommend'))`
+- `query_value`, `video_ids text[]`, `next_page_token`, `created_at`
+- RLS: Public `SELECT` allowed; writes restricted to server-only `service_role`.
+
 ## Row Level Security (RLS) Policies
 
 RLS is enabled on all four tables:

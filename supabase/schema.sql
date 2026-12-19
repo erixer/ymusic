@@ -73,6 +73,35 @@ create index if not exists idx_audit_logs_action_created_at
 create index if not exists idx_audit_logs_created_at
   on public.audit_logs (created_at desc);
 
+-- 5. Persistent YouTube Catalog Tracks (Deduplicated by primary key video_id)
+create table if not exists public.youtube_tracks (
+  video_id text primary key check (video_id ~ '^[a-zA-Z0-9_-]{11}$'),
+  title text not null check (char_length(trim(title)) between 1 and 300),
+  channel_title text not null default 'Unknown artist' check (char_length(channel_title) <= 200),
+  description text not null default '',
+  thumbnail text not null default '' check (thumbnail = '' or thumbnail ~ '^https://'),
+  published_at timestamptz,
+  view_count text,
+  url text not null check (url ~ '^https://www\.youtube\.com/watch\?v=[a-zA-Z0-9_-]{11}$'),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_youtube_tracks_title
+  on public.youtube_tracks using gin (to_tsvector('simple', title || ' ' || channel_title));
+
+-- 6. Persistent YouTube Query Cache (Prevents re-fetching already stored queries)
+create table if not exists public.youtube_query_cache (
+  cache_key text primary key check (char_length(cache_key) between 3 and 250),
+  query_type text not null check (query_type in ('search', 'trending', 'recommend')),
+  query_value text not null default '',
+  video_ids text[] not null default '{}',
+  next_page_token text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_youtube_query_cache_type
+  on public.youtube_query_cache (query_type, created_at desc);
+
 -- ============================================================================
 -- Row Level Security (RLS)
 -- ============================================================================
@@ -81,6 +110,8 @@ alter table public.playlists enable row level security;
 alter table public.playlist_tracks enable row level security;
 alter table public.favorites enable row level security;
 alter table public.audit_logs enable row level security;
+alter table public.youtube_tracks enable row level security;
+alter table public.youtube_query_cache enable row level security;
 
 -- Drop legacy policies if re-running migration
 drop policy if exists "Users manage own playlists" on public.playlists;
@@ -88,6 +119,8 @@ drop policy if exists "Users manage own playlist tracks" on public.playlist_trac
 drop policy if exists "Users manage own favorites" on public.favorites;
 drop policy if exists "Users read own audit logs" on public.audit_logs;
 drop policy if exists "Users insert own audit logs" on public.audit_logs;
+drop policy if exists "Public read cached youtube tracks" on public.youtube_tracks;
+drop policy if exists "Public read cached youtube queries" on public.youtube_query_cache;
 
 -- Playlists: strict owner-only CRUD
 create policy "Users manage own playlists"
@@ -138,6 +171,19 @@ create policy "Users insert own audit logs"
   for insert
   to authenticated
   with check (auth.uid() = actor_user_id);
+
+-- YouTube Catalog Cache: read-only for clients; writes are server-only via service_role
+create policy "Public read cached youtube tracks"
+  on public.youtube_tracks
+  for select
+  to anon, authenticated
+  using (true);
+
+create policy "Public read cached youtube queries"
+  on public.youtube_query_cache
+  for select
+  to anon, authenticated
+  using (true);
 
 -- ============================================================================
 -- Retention Policy Helper (90-day default retention for audit_logs)

@@ -5,14 +5,22 @@ import {
   trendingQuerySchema,
   recommendQuerySchema
 } from "../validators/music.validator.js";
+import { lyricsQuerySchema } from "../validators/lyrics.validator.js";
 
 /**
- * @param {{ controller: ReturnType<typeof import("../controllers/music.controller.js").createMusicController>, optionalAuth: import("express").RequestHandler }} deps
+ * @param {{
+ *   controller: ReturnType<typeof import("../controllers/music.controller.js").createMusicController>,
+ *   lyricsController?: ReturnType<typeof import("../controllers/lyrics.controller.js").createLyricsController>,
+ *   optionalAuth: import("express").RequestHandler
+ * }} deps
  */
-export function createMusicRoutes({ controller, optionalAuth }) {
+export function createMusicRoutes({ controller, lyricsController, optionalAuth }) {
   const router = Router();
   router.get("/search", optionalAuth, validate({ query: searchQuerySchema }), controller.search);
   router.get("/trending", optionalAuth, validate({ query: trendingQuerySchema }), controller.trending);
   router.get("/recommend", optionalAuth, validate({ query: recommendQuerySchema }), controller.recommend);
+  if (lyricsController) {
+    router.get("/lyrics", optionalAuth, validate({ query: lyricsQuerySchema }), lyricsController.getLyrics);
+  }
   return router;
 }

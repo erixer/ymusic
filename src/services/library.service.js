@@ -1,5 +1,6 @@
 import { playlistNameSchema } from "../schemas/music.schema.js";
 import { generateCorrelationId } from "../utils/sanitize.js";
+import { MAX_RECENTLY_PLAYED } from "../constants/app.constants.js";
 
 /**
  * Pure immutable business-logic operations for playlists, favorites, and playback queue.
@@ -109,4 +110,37 @@ export function selectNextTrack(queue, shuffle, rng = Math.random) {
     next: queue[index],
     remaining: queue.filter((_, i) => i !== index)
   };
+}
+
+/**
+ * Records a track at the top of the recently played list (deduplicated & bounded).
+ * @param {import("../types/music.types.js").Track[]} recent
+ * @param {import("../types/music.types.js").Track} track
+ */
+export function recordRecentlyPlayed(recent, track) {
+  if (!track?.id) return recent;
+  const filtered = recent.filter((item) => item.id !== track.id);
+  return [track, ...filtered].slice(0, MAX_RECENTLY_PLAYED);
+}
+
+/**
+ * Toggles a track's membership in a specific playlist.
+ * @param {import("../types/music.types.js").Playlist[]} playlists
+ * @param {string} playlistId
+ * @param {import("../types/music.types.js").Track} track
+ * @returns {{ playlists: import("../types/music.types.js").Playlist[], added: boolean }}
+ */
+export function toggleTrackInPlaylist(playlists, playlistId, track) {
+  let added = false;
+  const next = playlists.map((p) => {
+    if (p.id !== playlistId) return p;
+    const exists = p.tracks.some((x) => x.id === track.id);
+    if (exists) {
+      added = false;
+      return { ...p, tracks: p.tracks.filter((x) => x.id !== track.id) };
+    }
+    added = true;
+    return { ...p, tracks: [...p.tracks, track] };
+  });
+  return { playlists: next, added };
 }

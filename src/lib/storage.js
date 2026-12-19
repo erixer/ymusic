@@ -35,5 +35,7 @@ export const localStore = {
   getPlaylists: () => read(STORAGE_KEYS.PLAYLISTS, []),
   setPlaylists: (v) => write(STORAGE_KEYS.PLAYLISTS, v),
   getQueue: () => read(STORAGE_KEYS.QUEUE, []),
-  setQueue: (v) => write(STORAGE_KEYS.QUEUE, v)
+  setQueue: (v) => write(STORAGE_KEYS.QUEUE, v),
+  getRecentlyPlayed: () => read(STORAGE_KEYS.RECENTLY_PLAYED, []),
+  setRecentlyPlayed: (v) => write(STORAGE_KEYS.RECENTLY_PLAYED, v)
 };

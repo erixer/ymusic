@@ -25,11 +25,12 @@ function loadYouTubeAPI() {
   return apiPromise;
 }
 
-export default function YouTubePlayer({ track, onEnded, onReady, onError }) {
+export default function YouTubePlayer({ track, onEnded, onReady, onError, onPlayStateChange }) {
   const mountRef = useRef(null);
   const playerRef = useRef(null);
   const onEndedRef = useRef(onEnded);
   const onErrorRef = useRef(onError);
+  const onPlayStateRef = useRef(onPlayStateChange);
 
   useEffect(() => {
     onEndedRef.current = onEnded;
@@ -38,6 +39,10 @@ export default function YouTubePlayer({ track, onEnded, onReady, onError }) {
   useEffect(() => {
     onErrorRef.current = onError;
   }, [onError]);
+
+  useEffect(() => {
+    onPlayStateRef.current = onPlayStateChange;
+  }, [onPlayStateChange]);
 
   useEffect(() => {
     let alive = true;
@@ -57,7 +62,13 @@ export default function YouTubePlayer({ track, onEnded, onReady, onError }) {
         events: {
           onReady: (e) => onReady?.(e.target),
           onStateChange: (e) => {
-            if (e.data === YT.PlayerState.ENDED) onEndedRef.current?.();
+            if (e.data === YT.PlayerState.ENDED) {
+              onEndedRef.current?.();
+            } else if (e.data === YT.PlayerState.PLAYING) {
+              onPlayStateRef.current?.(true);
+            } else if (e.data === YT.PlayerState.PAUSED) {
+              onPlayStateRef.current?.(false);
+            }
           },
           onError: (e) => {
             onErrorRef.current?.(

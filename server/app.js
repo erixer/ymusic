@@ -9,9 +9,12 @@ import { createAuthMiddleware, createSupabaseTokenVerifier } from "./middleware/
 import { createErrorHandler } from "./middleware/errorHandler.js";
 import { CacheService } from "./services/cache.service.js";
 import { YouTubeService } from "./services/youtube.service.js";
+import { LyricsService } from "./services/lyrics.service.js";
 import { AuditRepository } from "./repositories/audit.repository.js";
+import { CatalogRepository } from "./repositories/catalog.repository.js";
 import { AuditService } from "./services/audit.service.js";
 import { createMusicController } from "./controllers/music.controller.js";
+import { createLyricsController } from "./controllers/lyrics.controller.js";
 import { createAuditController } from "./controllers/audit.controller.js";
 import { createHealthController } from "./controllers/health.controller.js";
 import { createApiRouter } from "./routes/index.js";
@@ -24,7 +27,8 @@ import { NotFoundError } from "./utils/errors.js";
  *   envOverride?: ReturnType<typeof loadEnv>,
  *   fetchImpl?: typeof fetch,
  *   verifyToken?: ((token: string) => Promise<{ id: string, email?: string | null, role?: string | null } | null>) | null,
- *   auditRepository?: AuditRepository
+ *   auditRepository?: AuditRepository,
+ *   catalogRepository?: CatalogRepository
  * }} [options]
  */
 export function createApp(options = {}) {
@@ -54,8 +58,23 @@ export function createApp(options = {}) {
     auditLogger
   });
 
+  const catalogRepository =
+    options.catalogRepository ||
+    new CatalogRepository({
+      supabaseUrl: config.supabaseUrl,
+      supabaseServiceRoleKey: config.supabaseServiceRoleKey,
+      persistFilePath: config.isTest ? null : undefined,
+      logger: appLogger
+    });
+
   const youtubeService = new YouTubeService({
     apiKey: config.youtubeApiKey,
+    cache,
+    catalogRepository,
+    fetchImpl: options.fetchImpl || fetch
+  });
+
+  const lyricsService = new LyricsService({
     cache,
     fetchImpl: options.fetchImpl || fetch
   });
@@ -88,6 +107,7 @@ export function createApp(options = {}) {
   app.use(createRequestLogger(appLogger));
 
   const musicController = createMusicController({ youtubeService, auditService });
+  const lyricsController = createLyricsController({ lyricsService });
   const auditController = createAuditController({ auditService });
   const healthController = createHealthController({
     hasYouTubeKey: Boolean(config.youtubeApiKey)
@@ -97,6 +117,7 @@ export function createApp(options = {}) {
     "/api",
     createApiRouter({
       musicController,
+      lyricsController,
       auditController,
       healthController,
       optionalAuth,
@@ -118,5 +139,5 @@ export function createApp(options = {}) {
     })
   );
 
-  return { app, config, appLogger, auditService, auditRepository, cache };
+  return { app, config, appLogger, auditService, auditRepository, catalogRepository, cache };
 }

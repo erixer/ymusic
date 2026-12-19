@@ -7,6 +7,7 @@ import { createHealthRoutes } from "./health.routes.js";
  * Mounts all API sub-routers under `/api`.
  * @param {{
  *   musicController: ReturnType<typeof import("../controllers/music.controller.js").createMusicController>,
+ *   lyricsController?: ReturnType<typeof import("../controllers/lyrics.controller.js").createLyricsController>,
  *   auditController: ReturnType<typeof import("../controllers/audit.controller.js").createAuditController>,
  *   healthController: ReturnType<typeof import("../controllers/health.controller.js").createHealthController>,
  *   optionalAuth: import("express").RequestHandler,
@@ -17,6 +18,7 @@ import { createHealthRoutes } from "./health.routes.js";
  */
 export function createApiRouter({
   musicController,
+  lyricsController,
   auditController,
   healthController,
   optionalAuth,
@@ -31,7 +33,11 @@ export function createApiRouter({
     "/audit",
     createAuditRoutes({ controller: auditController, optionalAuth, requireAuth, auditRateLimiter })
   );
-  router.use("/", apiRateLimiter, createMusicRoutes({ controller: musicController, optionalAuth }));
+  router.use(
+    "/",
+    apiRateLimiter,
+    createMusicRoutes({ controller: musicController, lyricsController, optionalAuth })
+  );
 
   return router;
 }

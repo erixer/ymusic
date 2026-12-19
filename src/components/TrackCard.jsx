@@ -1,4 +1,4 @@
-import { Heart, ListPlus, Play } from "lucide-react";
+import { Heart, ListPlus, Play, PlusCircle, Trash2 } from "lucide-react";
 import { toSafeExternalUrl } from "../utils/sanitize.js";
 
 export default function TrackCard({
@@ -7,8 +7,8 @@ export default function TrackCard({
   isFavorite,
   onFavorite,
   onQueue,
-  onAddToPlaylist,
-  hasPlaylist
+  onAddToPlaylist = undefined,
+  onRemoveFromPlaylist = undefined
 }) {
   const safeThumb = toSafeExternalUrl(track.thumbnail);
 
@@ -44,21 +44,30 @@ export default function TrackCard({
         <button
           type="button"
           className="icon-btn"
+          onClick={() => onAddToPlaylist?.(track)}
+          title="Add to playlist"
+          aria-label="Add to playlist"
+        >
+          <PlusCircle size={17} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
           onClick={() => onQueue(track)}
           title="Add to queue"
           aria-label="Add to queue"
         >
           <ListPlus size={18} />
         </button>
-        {hasPlaylist && (
+        {onRemoveFromPlaylist && (
           <button
             type="button"
             className="icon-btn"
-            onClick={() => onAddToPlaylist(track)}
-            title="Add to first playlist"
-            aria-label="Add to playlist"
+            onClick={() => onRemoveFromPlaylist(track)}
+            title="Remove from playlist"
+            aria-label={`Remove ${track.title} from playlist`}
           >
-            <span style={{ fontSize: 15, fontWeight: 700 }}>＋</span>
+            <Trash2 size={16} />
           </button>
         )}
       </div>

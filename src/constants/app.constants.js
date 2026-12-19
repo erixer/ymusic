@@ -10,8 +10,13 @@ export const NAV_PAGES = Object.freeze({
 export const STORAGE_KEYS = Object.freeze({
   FAVORITES: "mf:favorites",
   PLAYLISTS: "mf:playlists",
-  QUEUE: "mf:queue"
+  QUEUE: "mf:queue",
+  RECENTLY_PLAYED: "mf:recent"
 });
+
+export const MAX_RECENTLY_PLAYED = 12;
+export const PLAYBACK_RATES = Object.freeze([0.75, 1, 1.25, 1.5]);
+export const SLEEP_TIMER_OPTIONS = Object.freeze([0, 15, 30, 45, 60]);
 
 export const DEFAULT_REGION = "ID";
 export const DEFAULT_RECOMMEND_SEED = "popular music Indonesia official audio";

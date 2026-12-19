@@ -1,19 +1,25 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Headphones, LogOut, Music2, Play, Plus } from "lucide-react";
 import Sidebar from "../components/Sidebar.jsx";
+import MobileNavbar from "../components/MobileNavbar.jsx";
 import YouTubePlayer from "../components/YouTubePlayer.jsx";
 import TrackGrid from "../components/shared/TrackGrid.jsx";
+import Toast from "../components/shared/Toast.jsx";
 import SearchBar from "../features/music-search/SearchBar.jsx";
 import AuthModal from "../features/authentication/AuthModal.jsx";
 import CreatePlaylistModal from "../features/playlists/CreatePlaylistModal.jsx";
+import AddToPlaylistModal from "../features/playlists/AddToPlaylistModal.jsx";
 import PlaylistSection from "../features/playlists/PlaylistSection.jsx";
 import PlayerBar from "../features/music-player/PlayerBar.jsx";
 import QueuePanel from "../features/music-player/QueuePanel.jsx";
+import NowPlayingView from "../features/music-player/NowPlayingView.jsx";
 import { useAuth } from "../hooks/useAuth.js";
 import { useLibrary } from "../hooks/useLibrary.js";
 import { useMusicDiscovery } from "../hooks/useMusicDiscovery.js";
 import { usePlayer } from "../hooks/usePlayer.js";
+import { useLyrics } from "../hooks/useLyrics.js";
 import { NAV_PAGES } from "../constants/app.constants.js";
+import { toSafeExternalUrl } from "../utils/sanitize.js";
 
 /** @type {string[]} */
 const COLLECTION_PAGES = [
@@ -27,11 +33,37 @@ export default function App() {
   const [page, setPage] = useState(/** @type {string} */ (NAV_PAGES.HOME));
   const [authOpen, setAuthOpen] = useState(false);
   const [showPlaylistForm, setShowPlaylistForm] = useState(false);
+  const [playlistTargetTrack, setPlaylistTargetTrack] = useState(null);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState(null);
+  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [nowPlayingTab, setNowPlayingTab] = useState("player");
+  const [toastMessage, setToastMessage] = useState("");
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((msg) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage("");
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const auth = useAuth();
   const library = useLibrary();
   const discovery = useMusicDiscovery();
-  const playerState = usePlayer({ queue: library.queue, setQueue: library.setQueue });
+  const playerState = usePlayer({
+    queue: library.queue,
+    setQueue: library.setQueue,
+    onTrackPlay: library.addRecentlyPlayed,
+    onSleepTimerExpired: () => showToast("Sleep timer ended — playback paused")
+  });
+  const lyricsState = useLyrics(playerState.track);
 
   const handleSearch = async (e) => {
     e?.preventDefault();
@@ -39,11 +71,80 @@ export default function App() {
     await discovery.executeSearch(discovery.query);
   };
 
-  const handleAddToFirstPlaylist = (track) => {
-    if (library.playlists[0]) {
-      library.addToPlaylist(library.playlists[0].id, track);
-    }
+  const handleToggleFavorite = useCallback(
+    (track) => {
+      const added = library.toggleFavorite(track);
+      showToast(added ? "Added to Favorites" : "Removed from Favorites");
+    },
+    [library, showToast]
+  );
+
+  const handleAddQueue = useCallback(
+    (track) => {
+      library.addQueue(track);
+      showToast("Added to playing queue");
+    },
+    [library, showToast]
+  );
+
+  const handleTogglePlaylistTrack = useCallback(
+    (playlist, track) => {
+      const added = library.togglePlaylistTrack(playlist.id, track);
+      showToast(added ? `Added to "${playlist.name}"` : `Removed from "${playlist.name}"`);
+    },
+    [library, showToast]
+  );
+
+  const handleCreatePlaylistAndAdd = useCallback(
+    (name, track) => {
+      const created = library.createPlaylist(name, track);
+      if (created) {
+        showToast(`Created "${created.name}" & added track`);
+      }
+    },
+    [library, showToast]
+  );
+
+  const handleShareTrack = useCallback(
+    async (track) => {
+      const shareUrl =
+        toSafeExternalUrl(track.url) || `https://www.youtube.com/watch?v=${track.id}`;
+      try {
+        if (navigator.share) {
+          await navigator.share({ title: track.title, text: track.channelTitle, url: shareUrl });
+          return;
+        }
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(shareUrl);
+          showToast("Track link copied to clipboard");
+          return;
+        }
+      } catch {
+        // User cancelled share or clipboard unavailable
+      }
+      showToast("Ready to share track");
+    },
+    [showToast]
+  );
+
+  const handleSetSleepTimer = useCallback(
+    (minutes) => {
+      playerState.setSleepTimer(minutes);
+      showToast(minutes > 0 ? `Sleep timer set for ${minutes} min` : "Sleep timer turned off");
+    },
+    [playerState, showToast]
+  );
+
+  const openNowPlaying = (tab = "player") => {
+    if (!playerState.track) return;
+    setNowPlayingTab(tab);
+    setNowPlayingOpen(true);
   };
+
+  const activePlaylist = useMemo(
+    () => library.playlists.find((p) => p.id === selectedPlaylistId) || null,
+    [library.playlists, selectedPlaylistId]
+  );
 
   const displayItems = useMemo(() => {
     switch (page) {
@@ -54,7 +155,9 @@ export default function App() {
       case NAV_PAGES.FAVORITES:
         return library.favorites;
       case NAV_PAGES.PLAYLISTS:
-        return library.playlists.flatMap((p) => p.tracks);
+        return activePlaylist
+          ? activePlaylist.tracks
+          : library.playlists.flatMap((p) => p.tracks);
       case NAV_PAGES.LIBRARY: {
         const combined = [...library.favorites, ...library.playlists.flatMap((p) => p.tracks)];
         return combined.filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i);
@@ -62,7 +165,15 @@ export default function App() {
       default:
         return discovery.recommendations;
     }
-  }, [page, discovery.items, discovery.trending, discovery.recommendations, library.favorites, library.playlists]);
+  }, [
+    page,
+    discovery.items,
+    discovery.trending,
+    discovery.recommendations,
+    library.favorites,
+    library.playlists,
+    activePlaylist
+  ]);
 
   const title =
     page === NAV_PAGES.HOME
@@ -79,14 +190,16 @@ export default function App() {
         : "Your music, your mood, your moment.";
 
   const activeError = discovery.error || playerState.playerError;
+  const isCurrentFavorite = Boolean(
+    playerState.track && library.favorites.some((x) => x.id === playerState.track.id)
+  );
 
   const gridProps = {
     playTrack: playerState.playTrack,
     favorites: library.favorites,
-    toggleFavorite: library.toggleFavorite,
-    addQueue: library.addQueue,
-    playlists: library.playlists,
-    onAddToPlaylist: handleAddToFirstPlaylist
+    toggleFavorite: handleToggleFavorite,
+    addQueue: handleAddQueue,
+    onAddToPlaylist: (track) => setPlaylistTargetTrack(track)
   };
 
   return (
@@ -110,7 +223,14 @@ export default function App() {
                 Sign in
               </button>
             )}
-            <div className="avatar top-avatar">{auth.user?.email?.[0]?.toUpperCase() || "M"}</div>
+            <button
+              type="button"
+              className="avatar top-avatar"
+              onClick={() => setAuthOpen(true)}
+              aria-label={auth.user ? "Account" : "Sign in"}
+            >
+              {auth.user?.email?.[0]?.toUpperCase() || "M"}
+            </button>
           </div>
         </header>
 
@@ -146,6 +266,18 @@ export default function App() {
 
           {page === NAV_PAGES.HOME && (
             <>
+              {library.recentlyPlayed.length > 0 && (
+                <section className="section-block">
+                  <div className="section-head">
+                    <div>
+                      <span className="eyebrow">JUMP BACK IN</span>
+                      <h2>Recently played</h2>
+                    </div>
+                  </div>
+                  <TrackGrid tracks={library.recentlyPlayed.slice(0, 4)} {...gridProps} />
+                </section>
+              )}
+
               <section className="section-block">
                 <div className="section-head">
                   <div>
@@ -204,7 +336,13 @@ export default function App() {
               <div className="section-head">
                 <div>
                   <span className="eyebrow">YOUR COLLECTION</span>
-                  <h2>{page === NAV_PAGES.TRENDING ? "Top music videos" : page}</h2>
+                  <h2>
+                    {page === NAV_PAGES.TRENDING
+                      ? "Top music videos"
+                      : page === NAV_PAGES.PLAYLISTS && activePlaylist
+                        ? activePlaylist.name
+                        : page}
+                  </h2>
                 </div>
                 {page === NAV_PAGES.PLAYLISTS && (
                   <button
@@ -219,14 +357,27 @@ export default function App() {
               {page === NAV_PAGES.PLAYLISTS && (
                 <PlaylistSection
                   playlists={library.playlists}
-                  onViewTracks={(tracks) => {
-                    discovery.setItems(tracks);
-                    setPage(NAV_PAGES.SEARCH);
+                  selectedPlaylistId={selectedPlaylistId}
+                  onSelectPlaylist={setSelectedPlaylistId}
+                  onDeletePlaylist={(id) => {
+                    if (selectedPlaylistId === id) setSelectedPlaylistId(null);
+                    library.deletePlaylist(id);
+                    showToast("Playlist deleted");
                   }}
-                  onDeletePlaylist={library.deletePlaylist}
                 />
               )}
-              <TrackGrid tracks={displayItems} {...gridProps} />
+              <TrackGrid
+                tracks={displayItems}
+                {...gridProps}
+                onRemoveFromPlaylist={
+                  page === NAV_PAGES.PLAYLISTS && activePlaylist
+                    ? (track) => {
+                        library.removeFromPlaylist(activePlaylist.id, track.id);
+                        showToast(`Removed from "${activePlaylist.name}"`);
+                      }
+                    : undefined
+                }
+              />
               {!displayItems.length && (
                 <div className="empty-state">
                   <Headphones size={28} />
@@ -262,14 +413,29 @@ export default function App() {
         playing={playerState.playing}
         shuffle={playerState.shuffle}
         repeat={playerState.repeat}
+        currentTime={playerState.currentTime}
+        duration={playerState.duration}
+        volume={playerState.volume}
+        muted={playerState.muted}
+        isFavorite={isCurrentFavorite}
+        nowPlayingOpen={nowPlayingOpen}
         onToggleShuffle={() => playerState.setShuffle((v) => !v)}
-        onReplay={() => {
-          if (playerState.track) playerState.playTrack(playerState.track);
-        }}
+        onReplay={playerState.previousTrack}
         onTogglePlay={() => playerState.setPlaying((v) => !v)}
         onNext={playerState.nextTrack}
         onToggleRepeat={() => playerState.setRepeat((v) => !v)}
+        onSeek={playerState.seekTo}
+        onVolumeChange={playerState.changeVolume}
+        onToggleMute={playerState.toggleMute}
+        onToggleFavorite={handleToggleFavorite}
+        onAddToPlaylist={(track) => setPlaylistTargetTrack(track)}
+        onOpenNowPlaying={() => openNowPlaying("player")}
+        onOpenLyrics={() => openNowPlaying("lyrics")}
       />
+
+      <MobileNavbar page={page} setPage={setPage} />
+
+      <Toast message={toastMessage} />
 
       {playerState.track && (
         <div className="youtube-dock">
@@ -278,8 +444,48 @@ export default function App() {
             onReady={playerState.setPlayer}
             onEnded={playerState.handleTrackEnded}
             onError={playerState.setPlayerError}
+            onPlayStateChange={playerState.setPlaying}
           />
         </div>
+      )}
+
+      {nowPlayingOpen && playerState.track && (
+        <NowPlayingView
+          key={`${playerState.track.id}-${nowPlayingTab}`}
+          track={playerState.track}
+          playing={playerState.playing}
+          shuffle={playerState.shuffle}
+          repeat={playerState.repeat}
+          currentTime={playerState.currentTime}
+          duration={playerState.duration}
+          isFavorite={isCurrentFavorite}
+          playbackRate={playerState.playbackRate}
+          sleepTimerMinutes={playerState.sleepTimerMinutes}
+          initialTab={nowPlayingTab}
+          lyricsState={lyricsState}
+          onClose={() => setNowPlayingOpen(false)}
+          onToggleFavorite={handleToggleFavorite}
+          onAddToPlaylist={(track) => setPlaylistTargetTrack(track)}
+          onShareTrack={handleShareTrack}
+          onCyclePlaybackRate={playerState.cyclePlaybackRate}
+          onSetSleepTimer={handleSetSleepTimer}
+          onToggleShuffle={() => playerState.setShuffle((v) => !v)}
+          onReplay={playerState.previousTrack}
+          onTogglePlay={() => playerState.setPlaying((v) => !v)}
+          onNext={playerState.nextTrack}
+          onToggleRepeat={() => playerState.setRepeat((v) => !v)}
+          onSeek={playerState.seekTo}
+        />
+      )}
+
+      {playlistTargetTrack && (
+        <AddToPlaylistModal
+          track={playlistTargetTrack}
+          playlists={library.playlists}
+          onToggleTrack={handleTogglePlaylistTrack}
+          onCreateAndAdd={handleCreatePlaylistAndAdd}
+          onClose={() => setPlaylistTargetTrack(null)}
+        />
       )}
 
       {authOpen && (
@@ -294,7 +500,10 @@ export default function App() {
 
       {showPlaylistForm && (
         <CreatePlaylistModal
-          onCreate={library.createPlaylist}
+          onCreate={(name) => {
+            const created = library.createPlaylist(name);
+            if (created) showToast(`Playlist "${created.name}" created`);
+          }}
           onClose={() => setShowPlaylistForm(false)}
         />
       )}

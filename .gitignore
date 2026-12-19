@@ -6,4 +6,5 @@ coverage
 !.env.example
 *.pem
 *.key
+server/data/
 .DS_Store
