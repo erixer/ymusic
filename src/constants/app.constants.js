@@ -1,0 +1,20 @@
+export const NAV_PAGES = Object.freeze({
+  HOME: "Home",
+  SEARCH: "Search",
+  TRENDING: "Trending",
+  LIBRARY: "Your Library",
+  FAVORITES: "Favorites",
+  PLAYLISTS: "Playlists"
+});
+
+export const STORAGE_KEYS = Object.freeze({
+  FAVORITES: "mf:favorites",
+  PLAYLISTS: "mf:playlists",
+  QUEUE: "mf:queue"
+});
+
+export const DEFAULT_REGION = "ID";
+export const DEFAULT_RECOMMEND_SEED = "popular music Indonesia official audio";
+export const MIN_SEARCH_QUERY_LENGTH = 2;
+export const MAX_SEARCH_QUERY_LENGTH = 120;
+export const MAX_PLAYLIST_NAME_LENGTH = 80;

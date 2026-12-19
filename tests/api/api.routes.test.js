@@ -1,0 +1,118 @@
+import { describe, expect, it, vi } from "vitest";
+import request from "supertest";
+import { createApp } from "../../server/app.js";
+import { loadEnv } from "../../server/config/env.js";
+
+function createTestApp(overrides = {}) {
+  const envOverride = loadEnv({
+    NODE_ENV: "test",
+    YOUTUBE_API_KEY: "test-youtube-key-12345",
+    CLIENT_ORIGIN: "http://localhost:5173",
+    LOG_LEVEL: "silent",
+    ...overrides.env
+  });
+
+  const defaultFetch = vi.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      items: [
+        {
+          id: { videoId: "jfKfPfyJRdk" },
+          snippet: {
+            title: "Lofi Hip Hop Radio",
+            channelTitle: "Lofi Girl",
+            description: "Beats to study to",
+            thumbnails: { high: { url: "https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg" } },
+            publishedAt: "2022-07-12T00:00:00Z"
+          }
+        }
+      ],
+      nextPageToken: "NEXT123"
+    })
+  });
+
+  return {
+    fetchMock: overrides.fetchImpl || defaultFetch,
+    ...createApp({
+      envOverride,
+      fetchImpl: overrides.fetchImpl || defaultFetch,
+      verifyToken: overrides.verifyToken ?? null
+    })
+  };
+}
+
+describe("Backend API routes", () => {
+  it("GET /api/health returns healthy status and X-Request-Id header", async () => {
+    const { app } = createTestApp();
+    const res = await request(app).get("/api/health");
+
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(res.body.services.youtubeConfigured).toBe(true);
+    expect(res.headers["x-request-id"]).toBeTruthy();
+  });
+
+  it("GET /api/search validates input, fetches YouTube results, and caches subsequent calls", async () => {
+    const { app, fetchMock } = createTestApp();
+
+    const bad = await request(app).get("/api/search?q=a");
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe("VALIDATION_ERROR");
+
+    const first = await request(app).get("/api/search?q=lofi");
+    expect(first.status).toBe(200);
+    expect(first.body.items).toHaveLength(1);
+    expect(first.body.items[0].id).toBe("jfKfPfyJRdk");
+    expect(first.body.nextPageToken).toBe("NEXT123");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const second = await request(app).get("/api/search?q=lofi");
+    expect(second.status).toBe(200);
+    expect(second.body.cached).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("GET /api/trending validates region code and filters non-embeddable videos", async () => {
+    const trendingFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        items: [
+          {
+            id: "jfKfPfyJRdk",
+            status: { embeddable: true },
+            snippet: {
+              title: "Embeddable Song",
+              channelTitle: "Artist",
+              thumbnails: { high: { url: "https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg" } }
+            },
+            statistics: { viewCount: "1000" }
+          },
+          {
+            id: "5qap5aO4i9A",
+            status: { embeddable: false },
+            snippet: { title: "Blocked Song" }
+          }
+        ]
+      })
+    });
+
+    const { app } = createTestApp({ fetchImpl: trendingFetch });
+
+    const invalidRegion = await request(app).get("/api/trending?region=INVALID");
+    expect(invalidRegion.status).toBe(400);
+
+    const res = await request(app).get("/api/trending?region=ID");
+    expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0].id).toBe("jfKfPfyJRdk");
+  });
+
+  it("GET /api/recommend returns recommendations", async () => {
+    const { app } = createTestApp();
+    const res = await request(app).get("/api/recommend?seed=indonesian+pop");
+    expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(1);
+  });
+});
