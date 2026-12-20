@@ -27,7 +27,7 @@ export default function Sidebar({ page, setPage, user, profile = null, onAuth })
         <span className="brand-mark">
           <Music2 size={21} />
         </span>{" "}
-        musicflow
+        YMusic
       </div>
       <div className="nav-label">MENU</div>
       <nav>
