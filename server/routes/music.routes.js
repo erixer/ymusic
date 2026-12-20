@@ -4,7 +4,8 @@ import {
   searchQuerySchema,
   trendingQuerySchema,
   recommendQuerySchema,
-  saveTrackBodySchema
+  saveTrackBodySchema,
+  trackIdParamsSchema
 } from "../validators/music.validator.js";
 import { lyricsQuerySchema } from "../validators/lyrics.validator.js";
 
@@ -21,6 +22,12 @@ export function createMusicRoutes({ controller, lyricsController, albumControlle
   router.get("/search", optionalAuth, validate({ query: searchQuerySchema }), controller.search);
   router.get("/trending", optionalAuth, validate({ query: trendingQuerySchema }), controller.trending);
   router.get("/recommend", optionalAuth, validate({ query: recommendQuerySchema }), controller.recommend);
+  router.get(
+    "/tracks/:id",
+    optionalAuth,
+    validate({ params: trackIdParamsSchema }),
+    controller.getTrackById
+  );
   router.post(
     "/tracks/save",
     optionalAuth,

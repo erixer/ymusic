@@ -46,6 +46,25 @@ export default function NowPlayingView({
 }) {
   const [mobileTab, setMobileTab] = useState(initialTab);
   const activeLineRef = useRef(null);
+  const lyricsScrollRef = useRef(null);
+
+  // Lock background page scroll while fullscreen Now Playing overlay is open (web & mobile)
+  useEffect(() => {
+    if (typeof document === "undefined") return undefined;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevOverscroll = document.documentElement.style.overscrollBehavior;
+
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overscrollBehavior = "none";
+
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overscrollBehavior = prevOverscroll;
+    };
+  }, []);
 
   const {
     lyrics,
@@ -62,10 +81,21 @@ export default function NowPlayingView({
     [syncedLines, currentTime, syncOffset]
   );
 
-  // Auto-scroll active synced lyric into center view (Spotify style)
+  // Auto-scroll active synced lyric strictly inside the lyrics container (never scrolls outer page)
   useEffect(() => {
-    if (activeLineRef.current && typeof activeLineRef.current.scrollIntoView === "function") {
-      activeLineRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    const container = lyricsScrollRef.current;
+    const lineEl = activeLineRef.current;
+    if (!lineEl) return;
+
+    if (container && typeof container.scrollTo === "function") {
+      const targetTop =
+        lineEl.offsetTop - container.clientHeight / 2 + lineEl.clientHeight / 2;
+      container.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior: "smooth"
+      });
+    } else if (typeof lineEl.scrollIntoView === "function") {
+      lineEl.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, [activeLyricIndex]);
 
@@ -303,7 +333,7 @@ export default function NowPlayingView({
             )}
           </div>
 
-          <div className="np-lyrics-scroll">
+          <div ref={lyricsScrollRef} className="np-lyrics-scroll">
             {loading && <div className="lyrics-status">Mencari lirik lagu…</div>}
 
             {!loading && error && <div className="lyrics-status">{error}</div>}
@@ -343,7 +373,7 @@ export default function NowPlayingView({
               <div className="lyrics-status">
                 {lyrics?.instrumental
                   ? "Lagu ini adalah instrumental (tanpa lirik)."
-                  : "Lirik untuk lagu ini belum tersedia di database."}
+                  : "Belum ada lirik lagu ini"}
               </div>
             )}
           </div>

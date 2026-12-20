@@ -47,6 +47,12 @@ export const getRecommendations = (seed) =>
 export const getAlbums = () => apiRequest("/api/albums");
 
 /**
+ * Fetches a single track by YouTube video ID for YMusic shared links (`GET /api/tracks/:id`).
+ * @param {string} id
+ */
+export const getTrackById = (id) => apiRequest(`/api/tracks/${encodeURIComponent(id)}`);
+
+/**
  * Records a track play in the authenticated user's listening history (`POST /api/history/play`).
  * @param {import("../types/music.types.js").Track & { genre?: string }} track
  * @param {string | null | undefined} accessToken

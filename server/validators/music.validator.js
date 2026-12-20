@@ -31,6 +31,10 @@ export const recommendQuerySchema = z.object({
     .default("popular music Indonesia")
 });
 
+export const trackIdParamsSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{11}$/, "Invalid YouTube video ID")
+});
+
 export const saveTrackBodySchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{11}$/, "Invalid YouTube video ID"),
   title: z.string().trim().min(1, "Track title is required").max(300),

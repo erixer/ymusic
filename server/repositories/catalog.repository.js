@@ -243,6 +243,47 @@ export class CatalogRepository {
   }
 
   /**
+   * Looks up a single track by YouTube `video_id` from Supabase or local DB.
+   * @param {string} videoId
+   * @returns {Promise<Record<string, any> | null>}
+   */
+  async findTrackById(videoId) {
+    if (!videoId) return null;
+
+    if (this.client) {
+      try {
+        const { data, error } = await this.client
+          .from("youtube_tracks")
+          .select("video_id, title, channel_title, description, thumbnail, published_at, view_count, url")
+          .eq("video_id", videoId)
+          .maybeSingle();
+
+        if (!error && data) {
+          const track = {
+            id: data.video_id,
+            title: data.title,
+            channelTitle: data.channel_title,
+            description: data.description || "",
+            thumbnail: data.thumbnail || "",
+            publishedAt: data.published_at || null,
+            viewCount: data.view_count ?? null,
+            url: data.url || `https://www.youtube.com/watch?v=${data.video_id}`
+          };
+          this.localDb.tracks[videoId] = track;
+          return track;
+        }
+      } catch (err) {
+        this.logger?.warn("Supabase findTrackById failed; falling back to local cache", {
+          videoId,
+          error: err?.message
+        });
+      }
+    }
+
+    return this.localDb.tracks[videoId] || null;
+  }
+
+  /**
    * Saves a single clicked track into `youtube_tracks` ONLY if its `video_id` does not already exist.
    * Checks the database first; if already present, skips insertion cleanly.
    * @param {Record<string, any>} track

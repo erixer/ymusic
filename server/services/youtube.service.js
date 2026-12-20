@@ -176,6 +176,47 @@ export class YouTubeService {
   }
 
   /**
+   * Looks up a single track by video ID for YMusic share deep links.
+   * Checks in-memory cache and database first; falls back to YouTube Data API `videos` endpoint
+   * and persists it without duplication.
+   * @param {string} id
+   */
+  async getTrackById(id) {
+    const key = `track:${id}`;
+    const memHit = this.cache.get(key);
+    if (memHit) return { track: memHit, source: "memory", cached: true };
+
+    if (this.catalogRepository) {
+      const dbTrack = await this.catalogRepository.findTrackById(id);
+      if (dbTrack) {
+        this.cache.set(key, dbTrack);
+        return { track: dbTrack, source: "database", cached: true };
+      }
+    }
+
+    if (!this.apiKey) {
+      return { track: null, source: "none", cached: false };
+    }
+
+    const data = await this.request("videos", {
+      part: "snippet,statistics",
+      id
+    });
+
+    const first = (data.items || [])[0];
+    if (!first) {
+      return { track: null, source: "youtube", cached: false };
+    }
+
+    const track = mapVideoItem(first);
+    this.cache.set(key, track);
+    if (this.catalogRepository) {
+      await this.saveTrackIfNotExists(track);
+    }
+    return { track, source: "youtube", cached: false };
+  }
+
+  /**
    * Saves a single user-clicked track into the database only if it does not already exist.
    * When newly saved, triggers `onNewTracksSaved` so lyrics are automatically fetched & stored.
    * @param {Record<string, any>} track

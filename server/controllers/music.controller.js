@@ -1,3 +1,5 @@
+import { NotFoundError } from "../utils/errors.js";
+
 /**
  * Music discovery route controllers (search, trending, recommendations).
  * @param {{ youtubeService: import("../services/youtube.service.js").YouTubeService, auditService: import("../services/audit.service.js").AuditService }} deps
@@ -75,5 +77,24 @@ export function createMusicController({ youtubeService, auditService }) {
     }
   }
 
-  return { search, trending, recommend, saveTrack };
+  /**
+   * Fetches a single track by YouTube video ID (used by YMusic shared track links).
+   * @param {import("express").Request} req
+   * @param {import("express").Response} res
+   * @param {import("express").NextFunction} next
+   */
+  async function getTrackById(req, res, next) {
+    try {
+      const { id } = /** @type {any} */ (req).validated.params;
+      const result = await youtubeService.getTrackById(id);
+      if (!result.track) {
+        return next(new NotFoundError("Track not found"));
+      }
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  return { search, trending, recommend, saveTrack, getTrackById };
 }

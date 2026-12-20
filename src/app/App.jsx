@@ -25,7 +25,8 @@ import { usePlayer } from "../hooks/usePlayer.js";
 import { useLyrics } from "../hooks/useLyrics.js";
 import { NAV_PAGES } from "../constants/app.constants.js";
 import { toSafeExternalUrl } from "../utils/sanitize.js";
-import { recordUserPlay, saveTrackToCatalog } from "../lib/api.js";
+import { buildTrackShareUrl, extractSharedTrackId } from "../utils/share.js";
+import { getTrackById, recordUserPlay, saveTrackToCatalog } from "../lib/api.js";
 
 /** @type {string[]} */
 const COLLECTION_PAGES = [
@@ -150,24 +151,50 @@ export default function App() {
     [library, showToast]
   );
 
+  const sharedTrackHandledRef = useRef(false);
+
+  useEffect(() => {
+    if (sharedTrackHandledRef.current || typeof window === "undefined") return;
+    const sharedId = extractSharedTrackId(window.location.href);
+    if (!sharedId) return;
+    sharedTrackHandledRef.current = true;
+
+    getTrackById(sharedId)
+      .then((res) => {
+        if (!res?.track) return;
+        playerState.playTrack(res.track);
+        setNowPlayingTab("player");
+        setNowPlayingOpen(true);
+        showToast(`Playing shared track: ${res.track.title}`);
+      })
+      .catch(() => {
+        showToast("Shared track could not be loaded");
+      });
+  }, [playerState, showToast]);
+
   const handleShareTrack = useCallback(
     async (track) => {
-      const shareUrl =
-        toSafeExternalUrl(track.url) || `https://www.youtube.com/watch?v=${track.id}`;
+      if (!track?.id) return;
+      void saveTrackToCatalog(track);
+      const shareUrl = buildTrackShareUrl(track.id);
       try {
         if (navigator.share) {
-          await navigator.share({ title: track.title, text: track.channelTitle, url: shareUrl });
+          await navigator.share({
+            title: `${track.title} — YMusic`,
+            text: `Listen to ${track.title} by ${track.channelTitle || "Unknown artist"} on YMusic`,
+            url: shareUrl
+          });
           return;
         }
         if (navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(shareUrl);
-          showToast("Track link copied to clipboard");
+          showToast("YMusic link copied to clipboard");
           return;
         }
       } catch {
         // User cancelled share or clipboard unavailable
       }
-      showToast("Ready to share track");
+      showToast("Ready to share YMusic track");
     },
     [showToast]
   );

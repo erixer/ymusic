@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../../server/app.js";
 import { loadEnv } from "../../server/config/env.js";
+import { buildTrackShareUrl, extractSharedTrackId } from "../../src/utils/share.js";
 
 function createTestApp(overrides = {}) {
   const envOverride = loadEnv({
@@ -170,5 +171,34 @@ describe("Backend API routes", () => {
     const duplicate = await request(app).post("/api/tracks/save").send(track);
     expect(duplicate.status).toBe(200);
     expect(duplicate.body).toEqual({ saved: false, existed: true, videoId: "9bZkp7q19f0" });
+  });
+
+  it("GET /api/tracks/:id resolves shared YMusic links from DB and validates video ID", async () => {
+    const shareUrl = buildTrackShareUrl("9bZkp7q19f0", "https://ymusic-gamma.vercel.app");
+    expect(shareUrl).toBe("https://ymusic-gamma.vercel.app/?track=9bZkp7q19f0");
+    expect(shareUrl).not.toContain("youtube.com");
+    expect(extractSharedTrackId(shareUrl)).toBe("9bZkp7q19f0");
+    expect(extractSharedTrackId("https://ymusic-gamma.vercel.app/track/9bZkp7q19f0")).toBe(
+      "9bZkp7q19f0"
+    );
+    expect(extractSharedTrackId("https://ymusic-gamma.vercel.app/?track=invalid")).toBeNull();
+
+    const { app } = createTestApp();
+
+    const invalid = await request(app).get("/api/tracks/bad-id");
+    expect(invalid.status).toBe(400);
+
+    await request(app).post("/api/tracks/save").send({
+      id: "9bZkp7q19f0",
+      title: "PSY - GANGNAM STYLE",
+      channelTitle: "officialpsy",
+      thumbnail: "https://i.ytimg.com/vi/9bZkp7q19f0/hqdefault.jpg"
+    });
+
+    const found = await request(app).get("/api/tracks/9bZkp7q19f0");
+    expect(found.status).toBe(200);
+    expect(found.body.track.id).toBe("9bZkp7q19f0");
+    expect(found.body.track.title).toBe("PSY - GANGNAM STYLE");
+    expect(found.body.source).toBe("database");
   });
 });

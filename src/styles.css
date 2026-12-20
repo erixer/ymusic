@@ -860,30 +860,45 @@ button {
   text-align: center;
 }
 
-/* Interactive Range Sliders (Timeline & Volume) */
+/* Interactive Range Sliders (Timeline & Volume) — Cross-browser Spotify style */
 .timeline-slider,
 .volume-slider {
   -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none;
   height: 4px;
+  min-height: 4px;
+  max-height: 4px;
+  padding: 0;
+  margin: 6px 0;
+  border: 0;
   border-radius: 999px;
   background: linear-gradient(
     to right,
     #b7ef58 0%,
     #b7ef58 var(--progress, 0%),
-    #353b45 var(--progress, 0%),
-    #353b45 100%
+    rgba(255, 255, 255, 0.16) var(--progress, 0%),
+    rgba(255, 255, 255, 0.16) 100%
   );
   outline: none;
   cursor: pointer;
+  transition: height 0.12s ease;
 }
 
 .timeline-slider {
   flex: 1;
+  width: 100%;
 }
 
 .volume-slider {
   width: 88px;
+}
+
+.timeline-slider::-webkit-slider-runnable-track,
+.volume-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: transparent;
 }
 
 .timeline-slider::-webkit-slider-thumb,
@@ -892,16 +907,63 @@ button {
   appearance: none;
   width: 12px;
   height: 12px;
+  margin-top: -4px;
+  border: 0;
   border-radius: 50%;
-  background: #f4f5f7;
-  box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
-  transition: transform 0.12s;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition:
+    transform 0.12s ease,
+    background-color 0.12s ease;
+}
+
+.timeline-slider::-moz-range-track,
+.volume-slider::-moz-range-track {
+  height: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.timeline-slider::-moz-range-progress,
+.volume-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: #b7ef58;
+}
+
+.timeline-slider::-moz-range-thumb,
+.volume-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition:
+    transform 0.12s ease,
+    background-color 0.12s ease;
 }
 
 .timeline-slider:hover::-webkit-slider-thumb,
-.volume-slider:hover::-webkit-slider-thumb {
-  transform: scale(1.2);
+.volume-slider:hover::-webkit-slider-thumb,
+.timeline-slider:active::-webkit-slider-thumb,
+.volume-slider:active::-webkit-slider-thumb {
+  transform: scale(1.18);
   background: #b7ef58;
+}
+
+.timeline-slider:hover::-moz-range-thumb,
+.volume-slider:hover::-moz-range-thumb,
+.timeline-slider:active::-moz-range-thumb,
+.volume-slider:active::-moz-range-thumb {
+  transform: scale(1.18);
+  background: #b7ef58;
+}
+
+.timeline-slider:focus-visible,
+.volume-slider:focus-visible {
+  box-shadow: 0 0 0 2px rgba(183, 239, 88, 0.45);
 }
 
 .timeline-slider:disabled {
@@ -945,12 +1007,16 @@ button {
 .now-playing-overlay {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
   z-index: 30;
   background: linear-gradient(160deg, #16231c 0%, #0d1218 45%, #090b10 100%);
   display: flex;
   flex-direction: column;
-  padding: 20px 32px 28px;
+  padding: 20px 32px 24px;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .now-playing-header {
@@ -1061,6 +1127,11 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.np-timeline .timeline-slider {
+  flex: none;
+  width: 100%;
 }
 
 .np-time-row {
@@ -1336,10 +1407,19 @@ button {
 }
 
 .np-lyrics-scroll {
+  position: relative;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 28px 28px 60px;
   scroll-behavior: smooth;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.np-lyrics-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .lyrics-lines {
@@ -2195,7 +2275,14 @@ button {
 
   /* Spotify Mobile Fullscreen Now Playing & Lyrics */
   .now-playing-overlay {
-    padding: 14px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    height: 100dvh;
+    max-height: 100dvh;
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    overflow: hidden;
+  }
+
+  .now-playing-header {
+    margin-bottom: 12px;
   }
 
   .now-playing-tabs {
@@ -2210,6 +2297,7 @@ button {
     grid-template-columns: 1fr;
     gap: 0;
     align-items: stretch;
+    overflow: hidden;
   }
 
   .now-playing-body.tab-player .np-lyrics-pane {
@@ -2222,12 +2310,16 @@ button {
 
   .np-player-pane {
     justify-content: center;
-    padding: 4px 4px 12px;
+    gap: 14px;
+    padding: 0 4px 8px;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .np-artwork-wrap {
     aspect-ratio: 1 / 1;
-    max-height: 320px;
+    width: min(100%, 36dvh, 300px);
+    max-height: 36dvh;
     margin: 0 auto;
   }
 
