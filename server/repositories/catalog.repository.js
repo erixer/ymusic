@@ -21,11 +21,12 @@ export function deduplicateTracks(items) {
 }
 
 /**
- * Escapes `%` and `_` for safe PostgreSQL ILIKE substring queries.
+ * Escapes `%`, `_`, `\`, and strips PostgREST `.or()` delimiter chars (`,`, `(`, `)`)
+ * for safe PostgreSQL ILIKE substring queries.
  * @param {string} raw
  */
 function escapeLikePattern(raw) {
-  return raw.replace(/[%_\\]/g, "\\$&");
+  return raw.replace(/[,()]/g, " ").replace(/[%_\\]/g, "\\$&").trim();
 }
 
 /**
@@ -242,6 +243,69 @@ export class CatalogRepository {
   }
 
   /**
+   * Saves a single clicked track into `youtube_tracks` ONLY if its `video_id` does not already exist.
+   * Checks the database first; if already present, skips insertion cleanly.
+   * @param {Record<string, any>} track
+   * @returns {Promise<{ saved: boolean, existed: boolean, videoId: string }>}
+   */
+  async saveTrackIfNotExists(track) {
+    const videoId = track.id;
+
+    if (this.client) {
+      try {
+        const { data: existing, error: checkErr } = await this.client
+          .from("youtube_tracks")
+          .select("video_id")
+          .eq("video_id", videoId)
+          .maybeSingle();
+
+        if (!checkErr && existing) {
+          if (!this.localDb.tracks[videoId]) {
+            this.localDb.tracks[videoId] = track;
+            this.flushLocalDb();
+          }
+          return { saved: false, existed: true, videoId };
+        }
+
+        const { error: insertErr } = await this.client.from("youtube_tracks").upsert(
+          {
+            video_id: videoId,
+            title: track.title,
+            channel_title: track.channelTitle || "Unknown artist",
+            description: track.description || "",
+            thumbnail: track.thumbnail || "",
+            published_at: track.publishedAt || null,
+            view_count: track.viewCount ?? null,
+            url: track.url || `https://www.youtube.com/watch?v=${videoId}`
+          },
+          { onConflict: "video_id", ignoreDuplicates: true }
+        );
+
+        if (insertErr) {
+          this.logger?.error("Failed to save clicked track to Supabase", {
+            videoId,
+            errorCode: insertErr.code
+          });
+        } else {
+          this.localDb.tracks[videoId] = track;
+          this.flushLocalDb();
+          return { saved: true, existed: false, videoId };
+        }
+      } catch (err) {
+        this.logger?.error("Supabase saveTrackIfNotExists error", { error: err?.message });
+      }
+    }
+
+    if (this.localDb.tracks[videoId]) {
+      return { saved: false, existed: true, videoId };
+    }
+
+    this.localDb.tracks[videoId] = track;
+    this.flushLocalDb();
+    return { saved: true, existed: false, videoId };
+  }
+
+  /**
    * Persists tracks and query mapping without duplicating existing tracks.
    * Existing `video_id` rows are skipped (`ON CONFLICT DO NOTHING`), while only brand-new
    * tracks are added. When `updateExistingQuery` is true (e.g. daily trending refresh),
@@ -268,6 +332,8 @@ export class CatalogRepository {
     const nowIso = new Date().toISOString();
     let insertedTracks = 0;
     let skippedTracks = 0;
+    /** @type {Array<Record<string, any>>} */
+    let newTracks = [];
 
     // 1. Persist to Supabase PostgreSQL (ON CONFLICT (video_id) DO NOTHING — zero duplicate tracks)
     if (this.client) {
@@ -279,7 +345,7 @@ export class CatalogRepository {
             .in("video_id", videoIds);
 
           const existingIds = new Set((existingRows || []).map((r) => r.video_id));
-          const newTracks = uniqueItems.filter((t) => !existingIds.has(t.id));
+          newTracks = uniqueItems.filter((t) => !existingIds.has(t.id));
           insertedTracks = newTracks.length;
           skippedTracks = uniqueItems.length - newTracks.length;
 
@@ -331,18 +397,20 @@ export class CatalogRepository {
 
     // 2. Persist to local deduplicated store (skip already existing track IDs)
     let dirty = false;
-    let localInserted = 0;
+    /** @type {Array<Record<string, any>>} */
+    const localNewTracks = [];
     for (const item of uniqueItems) {
       if (!this.localDb.tracks[item.id]) {
         this.localDb.tracks[item.id] = item;
-        localInserted += 1;
+        localNewTracks.push(item);
         dirty = true;
       }
     }
 
     if (!this.client) {
-      insertedTracks = localInserted;
-      skippedTracks = uniqueItems.length - localInserted;
+      newTracks = localNewTracks;
+      insertedTracks = localNewTracks.length;
+      skippedTracks = uniqueItems.length - localNewTracks.length;
     }
 
     if (!this.localDb.queries[cacheKey] || updateExistingQuery) {
@@ -362,7 +430,7 @@ export class CatalogRepository {
       this.flushLocalDb();
     }
 
-    return { insertedTracks, skippedTracks };
+    return { insertedTracks, skippedTracks, newTracks };
   }
 
   /**

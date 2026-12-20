@@ -12,6 +12,7 @@ import { YouTubeService } from "./services/youtube.service.js";
 import { LyricsService } from "./services/lyrics.service.js";
 import { AuditRepository } from "./repositories/audit.repository.js";
 import { CatalogRepository } from "./repositories/catalog.repository.js";
+import { LyricsRepository } from "./repositories/lyrics.repository.js";
 import { AuditService } from "./services/audit.service.js";
 import { createMusicController } from "./controllers/music.controller.js";
 import { createLyricsController } from "./controllers/lyrics.controller.js";
@@ -67,15 +68,28 @@ export function createApp(options = {}) {
       logger: appLogger
     });
 
-  const youtubeService = new YouTubeService({
-    apiKey: config.youtubeApiKey,
-    cache,
-    catalogRepository,
-    fetchImpl: options.fetchImpl || fetch
+  const lyricsRepository = new LyricsRepository({
+    supabaseUrl: config.supabaseUrl,
+    supabaseServiceRoleKey: config.supabaseServiceRoleKey,
+    persistFilePath: config.isTest ? null : undefined,
+    logger: appLogger
   });
 
   const lyricsService = new LyricsService({
     cache,
+    lyricsRepository,
+    fetchImpl: options.fetchImpl || fetch
+  });
+
+  const youtubeService = new YouTubeService({
+    apiKey: config.youtubeApiKey,
+    cache,
+    catalogRepository,
+    onNewTracksSaved: config.isTest
+      ? undefined
+      : (tracks) => {
+          void lyricsService.prefetchLyricsForTracks(tracks);
+        },
     fetchImpl: options.fetchImpl || fetch
   });
 

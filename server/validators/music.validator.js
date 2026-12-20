@@ -30,3 +30,23 @@ export const recommendQuerySchema = z.object({
     .max(100, "Seed must be at most 100 characters")
     .default("popular music Indonesia")
 });
+
+export const saveTrackBodySchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{11}$/, "Invalid YouTube video ID"),
+  title: z.string().trim().min(1, "Track title is required").max(300),
+  channelTitle: z.string().trim().max(200).optional().default("Unknown artist"),
+  description: z.string().max(2000).optional().default(""),
+  thumbnail: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || v.startsWith("https://"), "Thumbnail must be HTTPS")
+    .optional()
+    .default(""),
+  publishedAt: z.string().nullable().optional().default(null),
+  viewCount: z.string().nullable().optional().default(null),
+  url: z
+    .string()
+    .trim()
+    .regex(/^https:\/\/www\.youtube\.com\/watch\?v=[a-zA-Z0-9_-]{11}$/, "Invalid YouTube URL")
+    .optional()
+});

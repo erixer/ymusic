@@ -10,8 +10,8 @@ export function createLyricsController({ lyricsService }) {
    */
   async function getLyrics(req, res, next) {
     try {
-      const { title, artist, duration } = /** @type {any} */ (req).validated.query;
-      const result = await lyricsService.getLyrics({ title, artist, duration });
+      const { videoId, title, artist, duration } = /** @type {any} */ (req).validated.query;
+      const result = await lyricsService.getLyrics({ videoId, title, artist, duration });
       res.json(result);
     } catch (err) {
       next(err);

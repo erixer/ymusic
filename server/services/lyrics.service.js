@@ -1,4 +1,4 @@
-import { sanitizeText } from "../utils/sanitize.js";
+import { isValidYouTubeVideoId, sanitizeText } from "../utils/sanitize.js";
 
 const NOISE_BRACKETS_RE =
   /\s*[[(]\s*(official\s*(music\s*)?video|official\s*audio|official\s*lyric\s*video|lyric(s)?\s*video|lyrics?|audio|mv|hd|4k|hq|visualizer|live|remastered|explicit|clean|prod\.?[^)\]]*|ft\.?[^)\]]*|feat\.?[^)\]]*)[^)\]]*[\])]/gi;
@@ -21,14 +21,12 @@ export function parseTrackMetadata(rawTitle, rawChannel = "") {
   let artist = sanitizeText(rawChannel, 120).replace(CHANNEL_SUFFIX_RE, "").trim();
   let trackName = cleanedTitle;
 
-  // Common YouTube pattern: "Artist - Song Title"
   const dashSplit = cleanedTitle.split(/\s+[-–—]\s+/);
   if (dashSplit.length >= 2 && dashSplit[0].length >= 2 && dashSplit[1].length >= 2) {
     artist = dashSplit[0].trim();
     trackName = dashSplit.slice(1).join(" - ").trim();
   }
 
-  // Strip trailing "ft. ..." or "feat. ..." from trackName for better lyrics matching
   trackName = trackName.replace(/\s+(ft\.?|feat\.?)\s+.*$/i, "").trim();
 
   return {
@@ -38,35 +36,49 @@ export function parseTrackMetadata(rawTitle, rawChannel = "") {
 }
 
 /**
- * Service fetching synced (LRC) and plain lyrics from LRCLIB with caching.
+ * Service fetching synced (LRC) and plain lyrics from LRCLIB with DB-first persistence
+ * (`public.track_lyrics`) and automatic background prefetch for newly added tracks.
  */
 export class LyricsService {
   /**
-   * @param {{ cache: import("./cache.service.js").CacheService, fetchImpl?: typeof fetch }} options
+   * @param {{
+   *   cache: import("./cache.service.js").CacheService,
+   *   lyricsRepository?: import("../repositories/lyrics.repository.js").LyricsRepository,
+   *   fetchImpl?: typeof fetch
+   * }} options
    */
-  constructor({ cache, fetchImpl = fetch }) {
+  constructor({ cache, lyricsRepository, fetchImpl = fetch }) {
     this.cache = cache;
+    this.lyricsRepository = lyricsRepository || null;
     this.fetchImpl = fetchImpl;
   }
 
   /**
-   * @param {{ title: string, artist?: string, duration?: number }} params
+   * Looks up lyrics DB-first (when `videoId` is given), falling back to LRCLIB and persisting.
+   * @param {{ videoId?: string, title: string, artist?: string, duration?: number }} params
    */
-  async getLyrics({ title, artist = "", duration }) {
+  async getLyrics({ videoId, title, artist = "", duration }) {
+    const validVideoId = isValidYouTubeVideoId(videoId) ? videoId : undefined;
     const parsed = parseTrackMetadata(title, artist);
-    const cacheKey = `lyrics:${parsed.artist.toLowerCase()}:${parsed.trackName.toLowerCase()}`;
+    const cacheKey = validVideoId
+      ? `lyrics:id:${validVideoId}`
+      : `lyrics:${parsed.artist.toLowerCase()}:${parsed.trackName.toLowerCase()}`;
+
     const hit = this.cache.get(cacheKey);
     if (hit) return { ...hit, cached: true };
 
-    // 1. Try exact match endpoint first
-    let match = await this.fetchExact(parsed.trackName, parsed.artist, duration);
+    if (validVideoId && this.lyricsRepository) {
+      const dbHit = await this.lyricsRepository.findByVideoId(validVideoId);
+      if (dbHit) {
+        this.cache.set(cacheKey, dbHit);
+        return { ...dbHit, cached: true, source: "database" };
+      }
+    }
 
-    // 2. Fall back to search endpoint for YouTube titles with slight variations
+    let match = await this.fetchExact(parsed.trackName, parsed.artist, duration);
     if (!match) {
       match = await this.fetchSearch(`${parsed.artist} ${parsed.trackName}`.trim());
     }
-
-    // 3. Final fallback using trackName only if artist wasn't matched
     if (!match && parsed.trackName) {
       match = await this.fetchSearch(parsed.trackName);
     }
@@ -91,8 +103,50 @@ export class LyricsService {
           source: "lrclib"
         };
 
+    if (validVideoId && this.lyricsRepository) {
+      await this.lyricsRepository.saveIfNotExists({
+        videoId: validVideoId,
+        ...result
+      });
+    }
+
     this.cache.set(cacheKey, result);
     return result;
+  }
+
+  /**
+   * Ensures a single newly added track has its lyrics fetched and stored in DB (no duplicates).
+   * @param {Record<string, any>} track
+   */
+  async ensureLyricsForTrack(track) {
+    if (!isValidYouTubeVideoId(track?.id) || !track?.title) return null;
+    if (this.lyricsRepository) {
+      const existing = await this.lyricsRepository.findByVideoId(track.id);
+      if (existing) return existing;
+    }
+    return this.getLyrics({
+      videoId: track.id,
+      title: track.title,
+      artist: track.channelTitle || ""
+    });
+  }
+
+  /**
+   * Background prefetch for an array of newly inserted tracks (processes sequentially to stay polite to LRCLIB).
+   * @param {Array<Record<string, any>>} tracks
+   */
+  async prefetchLyricsForTracks(tracks) {
+    if (!Array.isArray(tracks) || !tracks.length) return 0;
+    let processed = 0;
+    for (const track of tracks) {
+      try {
+        await this.ensureLyricsForTrack(track);
+        processed += 1;
+      } catch {
+        // Non-blocking: continue with remaining tracks
+      }
+    }
+    return processed;
   }
 
   /**
@@ -111,7 +165,7 @@ export class LyricsService {
         url.searchParams.set("duration", String(Math.round(duration)));
       }
       const res = await this.fetchImpl(url, {
-        headers: { "User-Agent": "MusicFlow-PWA/1.1.0" }
+        headers: { "User-Agent": "MusicFlow-PWA/1.2.0" }
       });
       if (!res.ok) return null;
       const data = await res.json();
@@ -132,12 +186,11 @@ export class LyricsService {
       const url = new URL("https://lrclib.net/api/search");
       url.searchParams.set("q", query);
       const res = await this.fetchImpl(url, {
-        headers: { "User-Agent": "MusicFlow-PWA/1.1.0" }
+        headers: { "User-Agent": "MusicFlow-PWA/1.2.0" }
       });
       if (!res.ok) return null;
       const items = await res.json();
       if (!Array.isArray(items) || !items.length) return null;
-      // Prefer synced lyrics over plain lyrics
       return (
         items.find((i) => i?.syncedLyrics) ||
         items.find((i) => i?.plainLyrics) ||

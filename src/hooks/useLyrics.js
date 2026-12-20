@@ -21,7 +21,7 @@ export function useLyrics(track) {
     if (!trackId || !trackTitle) return undefined;
 
     let active = true;
-    getLyrics({ title: trackTitle, artist: trackArtist })
+    getLyrics({ videoId: trackId, title: trackTitle, artist: trackArtist })
       .then((data) => {
         if (active) setState({ trackId, lyrics: data, error: "" });
       })

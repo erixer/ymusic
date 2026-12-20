@@ -103,6 +103,20 @@ create table if not exists public.youtube_query_cache (
 create index if not exists idx_youtube_query_cache_type
   on public.youtube_query_cache (query_type, created_at desc);
 
+-- 7. Persistent Track Lyrics (Deduplicated by primary key video_id)
+create table if not exists public.track_lyrics (
+  video_id text primary key check (video_id ~ '^[a-zA-Z0-9_-]{11}$'),
+  track_name text not null check (char_length(trim(track_name)) between 1 and 300),
+  artist_name text not null default 'Unknown' check (char_length(artist_name) <= 200),
+  found boolean not null default false,
+  synced_lyrics text,
+  plain_lyrics text,
+  instrumental boolean not null default false,
+  source text not null default 'lrclib',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 -- ============================================================================
 -- Row Level Security (RLS)
 -- ============================================================================
@@ -113,6 +127,7 @@ alter table public.favorites enable row level security;
 alter table public.audit_logs enable row level security;
 alter table public.youtube_tracks enable row level security;
 alter table public.youtube_query_cache enable row level security;
+alter table public.track_lyrics enable row level security;
 
 -- Drop legacy policies if re-running migration
 drop policy if exists "Users manage own playlists" on public.playlists;
@@ -122,6 +137,7 @@ drop policy if exists "Users read own audit logs" on public.audit_logs;
 drop policy if exists "Users insert own audit logs" on public.audit_logs;
 drop policy if exists "Public read cached youtube tracks" on public.youtube_tracks;
 drop policy if exists "Public read cached youtube queries" on public.youtube_query_cache;
+drop policy if exists "Public read cached track lyrics" on public.track_lyrics;
 
 -- Playlists: strict owner-only CRUD using (select auth.uid()) for initPlan performance
 create policy "Users manage own playlists"
@@ -186,6 +202,12 @@ create policy "Public read cached youtube queries"
   to anon, authenticated
   using (true);
 
+create policy "Public read cached track lyrics"
+  on public.track_lyrics
+  for select
+  to anon, authenticated
+  using (true);
+
 -- Least-privilege table grants for Supabase Data API (RLS enforced on all tables)
 revoke all on public.playlists from anon, authenticated;
 revoke all on public.playlist_tracks from anon, authenticated;
@@ -193,6 +215,7 @@ revoke all on public.favorites from anon, authenticated;
 revoke all on public.audit_logs from anon, authenticated;
 revoke all on public.youtube_tracks from anon, authenticated;
 revoke all on public.youtube_query_cache from anon, authenticated;
+revoke all on public.track_lyrics from anon, authenticated;
 
 grant select, insert, update, delete on public.playlists to authenticated;
 grant select, insert, update, delete on public.playlist_tracks to authenticated;
@@ -200,6 +223,7 @@ grant select, insert, update, delete on public.favorites to authenticated;
 grant select, insert on public.audit_logs to authenticated;
 grant select on public.youtube_tracks to anon, authenticated;
 grant select on public.youtube_query_cache to anon, authenticated;
+grant select on public.track_lyrics to anon, authenticated;
 
 grant select, insert, update, delete on public.playlists to service_role;
 grant select, insert, update, delete on public.playlist_tracks to service_role;
@@ -207,6 +231,7 @@ grant select, insert, update, delete on public.favorites to service_role;
 grant select, insert, update, delete on public.audit_logs to service_role;
 grant select, insert, update, delete on public.youtube_tracks to service_role;
 grant select, insert, update, delete on public.youtube_query_cache to service_role;
+grant select, insert, update, delete on public.track_lyrics to service_role;
 
 -- ============================================================================
 -- Retention Policy Helper (90-day default retention for audit_logs)

@@ -149,4 +149,26 @@ describe("Backend API routes", () => {
     expect(second.body.cached).toBe(true);
     expect(lyricsFetch).toHaveBeenCalledTimes(1);
   });
+
+  it("POST /api/tracks/save validates payload, inserts new track once, and skips duplicates", async () => {
+    const { app } = createTestApp();
+
+    const invalid = await request(app).post("/api/tracks/save").send({ id: "bad", title: "" });
+    expect(invalid.status).toBe(400);
+
+    const track = {
+      id: "9bZkp7q19f0",
+      title: "PSY - GANGNAM STYLE",
+      channelTitle: "officialpsy",
+      thumbnail: "https://i.ytimg.com/vi/9bZkp7q19f0/hqdefault.jpg"
+    };
+
+    const first = await request(app).post("/api/tracks/save").send(track);
+    expect(first.status).toBe(201);
+    expect(first.body).toEqual({ saved: true, existed: false, videoId: "9bZkp7q19f0" });
+
+    const duplicate = await request(app).post("/api/tracks/save").send(track);
+    expect(duplicate.status).toBe(200);
+    expect(duplicate.body).toEqual({ saved: false, existed: true, videoId: "9bZkp7q19f0" });
+  });
 });

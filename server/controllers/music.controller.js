@@ -56,5 +56,24 @@ export function createMusicController({ youtubeService, auditService }) {
     }
   }
 
-  return { search, trending, recommend };
+  /**
+   * Saves a clicked track to the database only if it does not already exist.
+   * @param {import("express").Request} req
+   * @param {import("express").Response} res
+   * @param {import("express").NextFunction} next
+   */
+  async function saveTrack(req, res, next) {
+    try {
+      const track = /** @type {any} */ (req).validated.body;
+      const result = await youtubeService.saveTrackIfNotExists({
+        ...track,
+        url: track.url || `https://www.youtube.com/watch?v=${track.id}`
+      });
+      res.status(result.saved ? 201 : 200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  return { search, trending, recommend, saveTrack };
 }

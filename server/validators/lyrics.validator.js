@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 export const lyricsQuerySchema = z.object({
+  videoId: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9_-]{11}$/, "Invalid YouTube video ID")
+    .optional(),
   title: z
     .string({ error: "Track title is required" })
     .trim()

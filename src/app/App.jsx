@@ -21,6 +21,7 @@ import { usePlayer } from "../hooks/usePlayer.js";
 import { useLyrics } from "../hooks/useLyrics.js";
 import { NAV_PAGES } from "../constants/app.constants.js";
 import { toSafeExternalUrl } from "../utils/sanitize.js";
+import { saveTrackToCatalog } from "../lib/api.js";
 
 /** @type {string[]} */
 const COLLECTION_PAGES = [
@@ -64,7 +65,10 @@ export default function App() {
   const playerState = usePlayer({
     queue: library.queue,
     setQueue: library.setQueue,
-    onTrackPlay: library.addRecentlyPlayed,
+    onTrackPlay: (track) => {
+      library.addRecentlyPlayed(track);
+      saveTrackToCatalog(track);
+    },
     onSleepTimerExpired: () => showToast("Sleep timer ended — playback paused")
   });
   const lyricsState = useLyrics(playerState.track);
@@ -78,6 +82,7 @@ export default function App() {
   const handleToggleFavorite = useCallback(
     (track) => {
       const added = library.toggleFavorite(track);
+      if (added) saveTrackToCatalog(track);
       showToast(added ? "Added to Favorites" : "Removed from Favorites");
     },
     [library, showToast]
@@ -86,6 +91,7 @@ export default function App() {
   const handleAddQueue = useCallback(
     (track) => {
       library.addQueue(track);
+      saveTrackToCatalog(track);
       showToast("Added to playing queue");
     },
     [library, showToast]
@@ -94,6 +100,7 @@ export default function App() {
   const handleTogglePlaylistTrack = useCallback(
     (playlist, track) => {
       const added = library.togglePlaylistTrack(playlist.id, track);
+      if (added) saveTrackToCatalog(track);
       showToast(added ? `Added to "${playlist.name}"` : `Removed from "${playlist.name}"`);
     },
     [library, showToast]

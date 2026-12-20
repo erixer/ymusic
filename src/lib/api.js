@@ -42,11 +42,44 @@ export const getRecommendations = (seed) =>
   apiRequest(`/api/recommend?seed=${encodeURIComponent(seed)}`);
 
 /**
- * @param {{ title: string, artist?: string, duration?: number }} params
+ * @param {{ videoId?: string, title: string, artist?: string, duration?: number }} params
  */
-export const getLyrics = ({ title, artist, duration }) => {
+export const getLyrics = ({ videoId, title, artist, duration }) => {
   const params = new URLSearchParams({ title });
+  if (videoId) params.set("videoId", videoId);
   if (artist) params.set("artist", artist);
   if (duration && duration > 0) params.set("duration", String(Math.round(duration)));
   return apiRequest(`/api/lyrics?${params.toString()}`);
 };
+
+/**
+ * Persists a user-clicked track into the backend catalog database only if it does not exist yet.
+ * Non-blocking: silently ignores transient network errors so playback is never interrupted.
+ * @param {import("../types/music.types.js").Track} track
+ */
+export async function saveTrackToCatalog(track) {
+  if (!track?.id || !track?.title) return null;
+  try {
+    const response = await fetch("/api/tracks/save", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Request-Id": generateCorrelationId()
+      },
+      body: JSON.stringify({
+        id: track.id,
+        title: track.title,
+        channelTitle: track.channelTitle || "Unknown artist",
+        description: track.description || "",
+        thumbnail: track.thumbnail || "",
+        publishedAt: track.publishedAt || null,
+        viewCount: track.viewCount ?? null,
+        url: track.url || `https://www.youtube.com/watch?v=${track.id}`
+      })
+    });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}

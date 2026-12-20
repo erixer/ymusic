@@ -7,7 +7,7 @@ import { CacheService } from "../../server/services/cache.service.js";
 import { YouTubeService } from "../../server/services/youtube.service.js";
 
 describe("CatalogRepository & DB-first YouTubeService", () => {
-  it("fetches once from YouTube, persists to DB, and serves from DB after memory cache clear without calling YouTube again", async () => {
+  it("fetches trending once from YouTube, persists to DB, and serves from DB after restart without calling YouTube again", async () => {
     const tmpFile = path.join(os.tmpdir(), `mf-catalog-test-${Date.now()}.json`);
     try {
       const fetchMock = vi.fn().mockResolvedValue({
@@ -16,55 +16,53 @@ describe("CatalogRepository & DB-first YouTubeService", () => {
         json: async () => ({
           items: [
             {
-              id: { videoId: "jfKfPfyJRdk" },
+              id: "jfKfPfyJRdk",
+              status: { embeddable: true },
               snippet: {
                 title: "Lofi Beats",
                 channelTitle: "Lofi Girl",
                 thumbnails: { high: { url: "https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg" } }
               }
             },
-            // Duplicate videoId in upstream response must be deduplicated
             {
-              id: { videoId: "jfKfPfyJRdk" },
+              id: "jfKfPfyJRdk",
+              status: { embeddable: true },
               snippet: {
                 title: "Lofi Beats Duplicate",
                 channelTitle: "Lofi Girl",
                 thumbnails: { high: { url: "https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg" } }
               }
             }
-          ],
-          nextPageToken: "PAGE2"
+          ]
         })
       });
 
       const repo1 = new CatalogRepository({ persistFilePath: tmpFile });
-      const cache1 = new CacheService();
       const service1 = new YouTubeService({
         apiKey: "test-key",
-        cache: cache1,
+        cache: new CacheService(),
         catalogRepository: repo1,
         fetchImpl: fetchMock
       });
 
       // 1st call: fetches from YouTube API and saves to DB
-      const first = await service1.search({ q: "lofi" });
+      const first = await service1.getTrending({ region: "ID" });
       expect(first.source).toBe("youtube");
       expect(first.items).toHaveLength(1);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(repo1.getStats()).toEqual({ trackCount: 1, queryCount: 1 });
 
-      // Simulate server restart: brand new empty memory cache + new repository reading persisted DB file
+      // Simulate server restart: fresh memory cache + new repository reading persisted DB file
       const repo2 = new CatalogRepository({ persistFilePath: tmpFile });
-      const cache2 = new CacheService();
       const service2 = new YouTubeService({
         apiKey: "test-key",
-        cache: cache2,
+        cache: new CacheService(),
         catalogRepository: repo2,
         fetchImpl: fetchMock
       });
 
       // 2nd call: served from DB, YouTube API is NOT called again!
-      const second = await service2.search({ q: "lofi" });
+      const second = await service2.getTrending({ region: "ID" });
       expect(second.source).toBe("database");
       expect(second.cached).toBe(true);
       expect(second.items).toHaveLength(1);
@@ -93,21 +91,16 @@ describe("CatalogRepository & DB-first YouTubeService", () => {
     });
 
     await repo.saveQuery({
-      cacheKey: "search:study:",
-      queryType: "search",
+      cacheKey: "recommend:study",
+      queryType: "recommend",
       queryValue: "study",
       items: [track]
     });
 
-    // 2 distinct queries stored, but the track is stored ONLY ONCE (zero duplicate tracks)
     expect(repo.getStats()).toEqual({ trackCount: 1, queryCount: 2 });
-
-    const fromSearch = await repo.findQuery("search:study:");
-    expect(fromSearch?.items).toHaveLength(1);
-    expect(fromSearch?.items[0].id).toBe("5qap5aO4i9A");
   });
 
-  it("serves search directly from youtube_tracks when matching data exists, and falls back to YouTube API when missing", async () => {
+  it("searches DB first, falls back to YouTube without bulk-inserting, and saves only when user clicks a track (deduplicated)", async () => {
     const repo = new CatalogRepository({ persistFilePath: null });
     await repo.saveQuery({
       cacheKey: "trending:ID",
@@ -148,23 +141,44 @@ describe("CatalogRepository & DB-first YouTubeService", () => {
       fetchImpl: fetchMock
     });
 
-    // 1) Search for track ALREADY in youtube_tracks (new query never cached before): 0 YouTube calls!
+    // 1) Search for track ALREADY in youtube_tracks: served from DB, 0 YouTube calls
     const foundInDb = await service.search({ q: "Hati-Hati" });
     expect(foundInDb.source).toBe("database");
     expect(foundInDb.items[0].id).toBe("jfKfPfyJRdk");
     expect(fetchMock).toHaveBeenCalledTimes(0);
 
-    // 2) Search for track NOT in DB: automatically fetches from YouTube API & saves to DB!
+    // 2) Search for track NOT in DB: fetches from YouTube API, does NOT bulk-insert unclicked results
     const fromYt = await service.search({ q: "Gangnam Style" });
     expect(fromYt.source).toBe("youtube");
     expect(fromYt.items[0].id).toBe("9bZkp7q19f0");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(repo.getStats().trackCount).toBe(1);
+
+    // 3) User clicks the track -> saved to DB (first time: saved=true, existed=false)
+    const firstClick = await service.saveTrackIfNotExists(fromYt.items[0]);
+    expect(firstClick).toEqual({ saved: true, existed: false, videoId: "9bZkp7q19f0" });
     expect(repo.getStats().trackCount).toBe(2);
+
+    // 4) Clicking the same track again -> already exists in DB, skipped (no duplicate!)
+    const secondClick = await service.saveTrackIfNotExists(fromYt.items[0]);
+    expect(secondClick).toEqual({ saved: false, existed: true, videoId: "9bZkp7q19f0" });
+    expect(repo.getStats().trackCount).toBe(2);
+
+    // 5) Searching again (even with fresh memory cache) now finds it directly in DB (0 extra YouTube calls)
+    const freshService = new YouTubeService({
+      apiKey: "test-key",
+      cache: new CacheService(),
+      catalogRepository: repo,
+      fetchImpl: fetchMock
+    });
+    const nextSearch = await freshService.search({ q: "Gangnam" });
+    expect(nextSearch.source).toBe("database");
+    expect(nextSearch.items[0].id).toBe("9bZkp7q19f0");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes daily trending after 24h TTL while skipping already-stored tracks (zero duplicates)", async () => {
     const repo = new CatalogRepository({ persistFilePath: null });
-    // Seed an expired trending entry (2 days old) with track A
     await repo.saveQuery({
       cacheKey: "trending:ID",
       queryType: "trending",

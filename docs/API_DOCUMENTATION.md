@@ -79,6 +79,14 @@ Returns music recommendations based on a search seed.
   - `seed` (optional, default `"popular music Indonesia"`): string, 2–100 characters
 - **Response `200 OK`**: `{ "items": [ ... ], "cached": true|false }`
 
+### `POST /api/tracks/save`
+Saves a single user-clicked track into `public.youtube_tracks` only if its `video_id` does not already exist in the database.
+
+- **Auth**: Optional Bearer JWT
+- **Rate Limit**: General `/api` limiter
+- **Request Body** (`server/validators/music.validator.js`): `{ id (11-char videoId), title, channelTitle?, description?, thumbnail?, publishedAt?, viewCount?, url? }`
+- **Response**: `201 Created` (`{ "saved": true, "existed": false, "videoId": "..." }`) when newly inserted, or `200 OK` (`{ "saved": false, "existed": true, "videoId": "..." }`) when already present.
+
 ### `GET /api/lyrics`
 Fetches synced (LRC) and plain lyrics from LRCLIB for the currently playing track with in-memory caching (`server/services/lyrics.service.js`).
 

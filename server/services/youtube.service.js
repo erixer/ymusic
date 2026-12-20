@@ -62,6 +62,7 @@ export class YouTubeService {
    *   cache: import("./cache.service.js").CacheService,
    *   catalogRepository?: import("../repositories/catalog.repository.js").CatalogRepository,
    *   dailyRefreshMs?: number,
+   *   onNewTracksSaved?: (tracks: Array<Record<string, any>>) => void,
    *   fetchImpl?: typeof fetch
    * }} options
    */
@@ -70,12 +71,14 @@ export class YouTubeService {
     cache,
     catalogRepository,
     dailyRefreshMs = DAILY_REFRESH_MS,
+    onNewTracksSaved,
     fetchImpl = fetch
   }) {
     this.apiKey = apiKey;
     this.cache = cache;
     this.catalogRepository = catalogRepository || null;
     this.dailyRefreshMs = dailyRefreshMs;
+    this.onNewTracksSaved = onNewTracksSaved || null;
     this.fetchImpl = fetchImpl;
   }
 
@@ -115,7 +118,7 @@ export class YouTubeService {
    * 1) Fast memory cache
    * 2) Exact query in `youtube_query_cache` DB
    * 3) Matching tracks already stored in `youtube_tracks` DB (when no pageToken)
-   * 4) Automatic fallback to YouTube API v3 -> inserts ONLY new tracks into DB
+   * 4) Automatic fallback to YouTube API v3 (tracks are persisted on-demand when clicked by the user via POST /api/tracks/save)
    * @param {{ q: string, pageToken?: string }} params
    */
   async search({ q, pageToken }) {
@@ -168,29 +171,38 @@ export class YouTubeService {
       nextPageToken: data.nextPageToken || null
     };
 
-    const stats = await this.catalogRepository?.saveQuery({
-      cacheKey: key,
-      queryType: "search",
-      queryValue: normalized,
-      items,
-      nextPageToken: result.nextPageToken,
-      updateExistingQuery: true
-    });
-
     this.cache.set(key, result);
-    return { ...result, source: "youtube", ...(stats || {}) };
+    return { ...result, source: "youtube" };
+  }
+
+  /**
+   * Saves a single user-clicked track into the database only if it does not already exist.
+   * When newly saved, triggers `onNewTracksSaved` so lyrics are automatically fetched & stored.
+   * @param {Record<string, any>} track
+   */
+  async saveTrackIfNotExists(track) {
+    if (!this.catalogRepository) {
+      return { saved: false, existed: false, videoId: track.id };
+    }
+    const res = await this.catalogRepository.saveTrackIfNotExists(track);
+    if (res.saved && this.onNewTracksSaved) {
+      this.onNewTracksSaved([track]);
+    }
+    return res;
   }
 
   /**
    * Trending flow: served from DB for 24h; refreshed once per day with deduplicated inserts.
-   * @param {{ region: string, forceRefresh?: boolean }} params
+   * @param {{ region: string, forceRefresh?: boolean, skipMemoryCache?: boolean }} params
    */
-  async getTrending({ region, forceRefresh = false }) {
+  async getTrending({ region, forceRefresh = false, skipMemoryCache = false }) {
     const key = `trending:${region}`;
 
     if (!forceRefresh) {
-      const memHit = this.cache.get(key);
-      if (memHit) return { ...memHit, cached: true };
+      if (!skipMemoryCache) {
+        const memHit = this.cache.get(key);
+        if (memHit) return { ...memHit, cached: true };
+      }
 
       if (this.catalogRepository) {
         const dbHit = await this.catalogRepository.findQuery(key, {
@@ -229,21 +241,32 @@ export class YouTubeService {
       updateExistingQuery: true
     });
 
+    if (stats?.newTracks?.length && this.onNewTracksSaved) {
+      this.onNewTracksSaved(stats.newTracks);
+    }
+
     this.cache.set(key, result);
-    return { ...result, source: "youtube", ...(stats || {}) };
+    return {
+      ...result,
+      source: "youtube",
+      insertedTracks: stats?.insertedTracks ?? 0,
+      skippedTracks: stats?.skippedTracks ?? 0
+    };
   }
 
   /**
    * Recommendations flow: served from DB for 24h; refreshed once per day with deduplicated inserts.
-   * @param {{ seed: string, forceRefresh?: boolean }} params
+   * @param {{ seed: string, forceRefresh?: boolean, skipMemoryCache?: boolean }} params
    */
-  async getRecommendations({ seed, forceRefresh = false }) {
+  async getRecommendations({ seed, forceRefresh = false, skipMemoryCache = false }) {
     const normalized = seed.toLowerCase();
     const key = `recommend:${normalized}`;
 
     if (!forceRefresh) {
-      const memHit = this.cache.get(key);
-      if (memHit) return { ...memHit, cached: true };
+      if (!skipMemoryCache) {
+        const memHit = this.cache.get(key);
+        if (memHit) return { ...memHit, cached: true };
+      }
 
       if (this.catalogRepository) {
         const dbHit = await this.catalogRepository.findQuery(key, {
@@ -280,7 +303,16 @@ export class YouTubeService {
       updateExistingQuery: true
     });
 
+    if (stats?.newTracks?.length && this.onNewTracksSaved) {
+      this.onNewTracksSaved(stats.newTracks);
+    }
+
     this.cache.set(key, result);
-    return { ...result, source: "youtube", ...(stats || {}) };
+    return {
+      ...result,
+      source: "youtube",
+      insertedTracks: stats?.insertedTracks ?? 0,
+      skippedTracks: stats?.skippedTracks ?? 0
+    };
   }
 }
