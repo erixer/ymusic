@@ -5,15 +5,19 @@ import MobileNavbar from "../components/MobileNavbar.jsx";
 import YouTubePlayer from "../components/YouTubePlayer.jsx";
 import TrackGrid from "../components/shared/TrackGrid.jsx";
 import ProtectedRoute from "../components/shared/ProtectedRoute.jsx";
+import UserAvatar from "../components/shared/UserAvatar.jsx";
 import Toast from "../components/shared/Toast.jsx";
 import SearchBar from "../features/music-search/SearchBar.jsx";
 import AuthModal from "../features/authentication/AuthModal.jsx";
+import ProfileModal from "../features/authentication/ProfileModal.jsx";
 import CreatePlaylistModal from "../features/playlists/CreatePlaylistModal.jsx";
 import AddToPlaylistModal from "../features/playlists/AddToPlaylistModal.jsx";
 import PlaylistSection from "../features/playlists/PlaylistSection.jsx";
 import PlayerBar from "../features/music-player/PlayerBar.jsx";
 import QueuePanel from "../features/music-player/QueuePanel.jsx";
 import NowPlayingView from "../features/music-player/NowPlayingView.jsx";
+import AlbumGrid from "../features/albums/AlbumGrid.jsx";
+import AlbumDetail from "../features/albums/AlbumDetail.jsx";
 import { useAuth } from "../hooks/useAuth.js";
 import { useLibrary } from "../hooks/useLibrary.js";
 import { useMusicDiscovery } from "../hooks/useMusicDiscovery.js";
@@ -21,7 +25,7 @@ import { usePlayer } from "../hooks/usePlayer.js";
 import { useLyrics } from "../hooks/useLyrics.js";
 import { NAV_PAGES } from "../constants/app.constants.js";
 import { toSafeExternalUrl } from "../utils/sanitize.js";
-import { saveTrackToCatalog } from "../lib/api.js";
+import { recordUserPlay, saveTrackToCatalog } from "../lib/api.js";
 
 /** @type {string[]} */
 const COLLECTION_PAGES = [
@@ -37,9 +41,11 @@ const PROTECTED_PAGES = [NAV_PAGES.FAVORITES, NAV_PAGES.LIBRARY, NAV_PAGES.PLAYL
 export default function App() {
   const [page, setPage] = useState(/** @type {string} */ (NAV_PAGES.HOME));
   const [authOpen, setAuthOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [showPlaylistForm, setShowPlaylistForm] = useState(false);
   const [playlistTargetTrack, setPlaylistTargetTrack] = useState(null);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState(null);
+  const [selectedAlbum, setSelectedAlbum] = useState(null);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [nowPlayingTab, setNowPlayingTab] = useState("player");
   const [toastMessage, setToastMessage] = useState("");
@@ -61,17 +67,45 @@ export default function App() {
 
   const auth = useAuth();
   const library = useLibrary(auth.user);
-  const discovery = useMusicDiscovery();
+  const accessToken = auth.session?.access_token || null;
+  const genreSignature = (auth.profile?.favorite_genres || []).join(",");
+  const discovery = useMusicDiscovery({ accessToken, genreSignature });
+
+  const openAccountModal = () => {
+    if (auth.user) {
+      setProfileOpen(true);
+    } else {
+      setAuthOpen(true);
+    }
+  };
+
+  const catalogPool = useMemo(() => {
+    const all = [
+      ...discovery.trending,
+      ...discovery.recommendations,
+      ...discovery.items,
+      ...discovery.albums.flatMap((a) => a.tracks || []),
+      ...library.favorites
+    ];
+    return all.filter((t, i, arr) => t?.id && arr.findIndex((x) => x.id === t.id) === i);
+  }, [discovery.trending, discovery.recommendations, discovery.items, discovery.albums, library.favorites]);
+
   const playerState = usePlayer({
     queue: library.queue,
     setQueue: library.setQueue,
+    catalogPool,
     onTrackPlay: (track) => {
       library.addRecentlyPlayed(track);
       saveTrackToCatalog(track);
+      if (accessToken) {
+        recordUserPlay(track, accessToken).then(() => {
+          discovery.refreshRecommendations();
+        });
+      }
     },
     onSleepTimerExpired: () => showToast("Sleep timer ended — playback paused")
   });
-  const lyricsState = useLyrics(playerState.track);
+  const lyricsState = useLyrics(playerState.track, playerState.duration);
 
   const handleSearch = async (e) => {
     e?.preventDefault();
@@ -213,9 +247,24 @@ export default function App() {
     onAddToPlaylist: (track) => setPlaylistTargetTrack(track)
   };
 
+  const userDisplayName =
+    auth.profile?.full_name ||
+    auth.user?.user_metadata?.full_name ||
+    auth.user?.email?.split("@")[0] ||
+    "M";
+  const userAvatarUrl = toSafeExternalUrl(
+    auth.profile?.avatar_url || auth.user?.user_metadata?.avatar_url
+  );
+
   return (
     <div className="app-shell">
-      <Sidebar page={page} setPage={setPage} user={auth.user} onAuth={() => setAuthOpen(true)} />
+      <Sidebar
+        page={page}
+        setPage={setPage}
+        user={auth.user}
+        profile={auth.profile}
+        onAuth={openAccountModal}
+      />
 
       <main className="main-area">
         <header className="topbar">
@@ -226,9 +275,14 @@ export default function App() {
           />
           <div className="top-actions">
             {auth.user ? (
-              <button type="button" className="ghost-btn" onClick={auth.signOut}>
-                <LogOut size={16} /> Sign out
-              </button>
+              <>
+                <button type="button" className="ghost-btn" onClick={() => setProfileOpen(true)}>
+                  {userDisplayName}
+                </button>
+                <button type="button" className="ghost-btn" onClick={auth.signOut}>
+                  <LogOut size={16} /> Sign out
+                </button>
+              </>
             ) : (
               <button type="button" className="login-btn" onClick={() => setAuthOpen(true)}>
                 Sign in
@@ -237,10 +291,10 @@ export default function App() {
             <button
               type="button"
               className="avatar top-avatar"
-              onClick={() => setAuthOpen(true)}
-              aria-label={auth.user ? "Account" : "Sign in"}
+              onClick={openAccountModal}
+              aria-label={auth.user ? "Open profile settings" : "Sign in"}
             >
-              {auth.user?.email?.[0]?.toUpperCase() || "M"}
+              <UserAvatar src={userAvatarUrl} name={userDisplayName} />
             </button>
           </div>
         </header>
@@ -275,8 +329,43 @@ export default function App() {
             </div>
           </div>
 
-          {page === NAV_PAGES.HOME && (
+          {page === NAV_PAGES.HOME && selectedAlbum && (
+            <AlbumDetail
+              album={selectedAlbum}
+              currentTrackId={playerState.track?.id}
+              favorites={library.favorites}
+              onBack={() => setSelectedAlbum(null)}
+              onPlayAlbumTrack={(album, track) => {
+                playerState.playAlbumTrack(album, track);
+                showToast(`Playing album "${album.title}" in order`);
+              }}
+              onToggleFavorite={handleToggleFavorite}
+              onAddQueue={handleAddQueue}
+              onAddToPlaylist={(track) => setPlaylistTargetTrack(track)}
+            />
+          )}
+
+          {page === NAV_PAGES.HOME && !selectedAlbum && (
             <>
+              {discovery.albums.length > 0 && (
+                <section className="section-block">
+                  <div className="section-head">
+                    <div>
+                      <span className="eyebrow">CURATED ALBUMS</span>
+                      <h2>Music Albums</h2>
+                    </div>
+                  </div>
+                  <AlbumGrid
+                    albums={discovery.albums}
+                    onOpenAlbum={(album) => setSelectedAlbum(album)}
+                    onPlayAlbum={(album) => {
+                      playerState.playAlbumTrack(album, album.tracks[0]);
+                      showToast(`Playing album "${album.title}" in order`);
+                    }}
+                  />
+                </section>
+              )}
+
               {library.recentlyPlayed.length > 0 && (
                 <section className="section-block">
                   <div className="section-head">
@@ -292,7 +381,13 @@ export default function App() {
               <section className="section-block">
                 <div className="section-head">
                   <div>
-                    <span className="eyebrow">MADE FOR YOUR TASTE</span>
+                    <span className="eyebrow">
+                      {discovery.recommendationBasis?.favoriteGenres?.length
+                        ? `TAILORED FOR YOU · ${discovery.recommendationBasis.favoriteGenres.slice(0, 3).join(", ").toUpperCase()}`
+                        : discovery.recommendationBasis?.totalPlays > 0
+                          ? "BASED ON YOUR MOST PLAYED MUSIC"
+                          : "MADE FOR YOUR TASTE"}
+                    </span>
                     <h2>Recommended for you</h2>
                   </div>
                   <button
@@ -441,7 +536,7 @@ export default function App() {
         nowPlayingOpen={nowPlayingOpen}
         onToggleShuffle={() => playerState.setShuffle((v) => !v)}
         onReplay={playerState.previousTrack}
-        onTogglePlay={() => playerState.setPlaying((v) => !v)}
+        onTogglePlay={playerState.togglePlay}
         onNext={playerState.nextTrack}
         onToggleRepeat={() => playerState.setRepeat((v) => !v)}
         onSeek={playerState.seekTo}
@@ -461,6 +556,7 @@ export default function App() {
         <div className="youtube-dock">
           <YouTubePlayer
             track={playerState.track}
+            playing={playerState.playing}
             onReady={playerState.setPlayer}
             onEnded={playerState.handleTrackEnded}
             onError={playerState.setPlayerError}
@@ -491,7 +587,7 @@ export default function App() {
           onSetSleepTimer={handleSetSleepTimer}
           onToggleShuffle={() => playerState.setShuffle((v) => !v)}
           onReplay={playerState.previousTrack}
-          onTogglePlay={() => playerState.setPlaying((v) => !v)}
+          onTogglePlay={playerState.togglePlay}
           onNext={playerState.nextTrack}
           onToggleRepeat={() => playerState.setRepeat((v) => !v)}
           onSeek={playerState.seekTo}
@@ -508,12 +604,35 @@ export default function App() {
         />
       )}
 
+      {profileOpen && auth.user && (
+        <ProfileModal
+          user={auth.user}
+          profile={auth.profile}
+          onUpdateProfile={async (input) => {
+            const res = await auth.updateProfile(input);
+            if (!res?.error) {
+              showToast("Profile & music genres updated");
+              discovery.refreshRecommendations();
+            }
+            return res;
+          }}
+          onSignOut={async () => {
+            await auth.signOut();
+            showToast("Signed out");
+          }}
+          onClose={() => setProfileOpen(false)}
+        />
+      )}
+
       {(authOpen || auth.isRecoveryMode) && (
         <AuthModal
           hasSupabase={auth.hasSupabase}
           initialMode={auth.isRecoveryMode ? "update-password" : "login"}
           onSignIn={auth.signIn}
+          onSignInWithGoogle={auth.signInWithGoogle}
+          onSignInWithGoogleIdToken={auth.signInWithGoogleIdToken}
           onSignUp={auth.signUp}
+          onResendVerification={auth.resendVerification}
           onResetPassword={auth.resetPassword}
           onUpdatePassword={auth.updatePassword}
           onClose={() => {

@@ -107,6 +107,76 @@ describe("Security verification suite", () => {
     expect(authed.body.user.id).toBe("user-123");
   });
 
+  it("enforces JWT auth, payload validation, and strict per-user isolation on personalization endpoints", async () => {
+    const verifyToken = vi.fn(async (token) => {
+      if (token === "token-alice") return { id: "user-alice", email: "alice@example.com" };
+      if (token === "token-bob") return { id: "user-bob", email: "bob@example.com" };
+      return null;
+    });
+
+    const { app, personalizationRepository } = createApp({
+      envOverride: loadEnv({ NODE_ENV: "test", LOG_LEVEL: "silent" }),
+      verifyToken
+    });
+
+    // Unauthenticated rejected with 401
+    expect((await request(app).get("/api/recommend/personalized")).status).toBe(401);
+    expect((await request(app).post("/api/history/play").send({ id: "kYUjFR3GZlc", title: "X" })).status).toBe(401);
+
+    // XSS / invalid thumbnail rejected with 400
+    const badPayload = await request(app)
+      .post("/api/history/play")
+      .set("Authorization", "Bearer token-alice")
+      .send({
+        id: "kYUjFR3GZlc",
+        title: "Track",
+        thumbnail: "javascript:alert(1)"
+      });
+    expect(badPayload.status).toBe(400);
+    expect(badPayload.body.code).toBe("VALIDATION_ERROR");
+
+    // Alice plays a Koplo track & sets Dangdut Koplo genre
+    personalizationRepository.setMemoryGenres("user-alice", ["Dangdut Koplo"]);
+    const alicePlay = await request(app)
+      .post("/api/history/play")
+      .set("Authorization", "Bearer token-alice")
+      .send({
+        id: "kYUjFR3GZlc",
+        title: "Denny Caknan",
+        channelTitle: "DC Production",
+        genre: "Dangdut Koplo"
+      });
+    expect(alicePlay.status).toBe(201);
+    expect(alicePlay.body.playCount).toBe(1);
+
+    // Bob plays a Global Pop track & sets Global Pop genre
+    personalizationRepository.setMemoryGenres("user-bob", ["Global Pop"]);
+    await request(app)
+      .post("/api/history/play")
+      .set("Authorization", "Bearer token-bob")
+      .send({
+        id: "HtWjEHbl0Q4",
+        title: "LANY - Stuck",
+        channelTitle: "LANY",
+        genre: "Global Pop"
+      });
+
+    // Alice ONLY sees Alice's history/genres; Bob ONLY sees Bob's history/genres (zero cross-user leakage)
+    const aliceRec = await request(app)
+      .get("/api/recommend/personalized")
+      .set("Authorization", "Bearer token-alice");
+    expect(aliceRec.status).toBe(200);
+    expect(aliceRec.body.items[0].id).toBe("kYUjFR3GZlc");
+    expect(aliceRec.body.basis.favoriteGenres).toEqual(["Dangdut Koplo"]);
+
+    const bobRec = await request(app)
+      .get("/api/recommend/personalized")
+      .set("Authorization", "Bearer token-bob");
+    expect(bobRec.status).toBe(200);
+    expect(bobRec.body.items[0].id).toBe("HtWjEHbl0Q4");
+    expect(bobRec.body.basis.favoriteGenres).toEqual(["Global Pop"]);
+  });
+
   it("rejects invalid audit payloads, SQLi-like resource types, and oversized bodies", async () => {
     const { app } = createApp({
       envOverride: loadEnv({ NODE_ENV: "test", REQUEST_BODY_LIMIT: "1kb", LOG_LEVEL: "silent" })

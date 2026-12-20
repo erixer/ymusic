@@ -42,6 +42,57 @@ export const getRecommendations = (seed) =>
   apiRequest(`/api/recommend?seed=${encodeURIComponent(seed)}`);
 
 /**
+ * Fetches curated music albums with ordered tracklists from the backend database.
+ */
+export const getAlbums = () => apiRequest("/api/albums");
+
+/**
+ * Records a track play in the authenticated user's listening history (`POST /api/history/play`).
+ * @param {import("../types/music.types.js").Track & { genre?: string }} track
+ * @param {string | null | undefined} accessToken
+ */
+export async function recordUserPlay(track, accessToken) {
+  if (!track?.id || !track?.title || !accessToken) return null;
+  try {
+    const response = await fetch("/api/history/play", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+        "X-Request-Id": generateCorrelationId()
+      },
+      body: JSON.stringify({
+        id: track.id,
+        title: track.title,
+        channelTitle: track.channelTitle || "Unknown artist",
+        thumbnail: track.thumbnail || "",
+        genre: track.genre || "Music"
+      })
+    });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetches personalized recommendations for the signed-in user (`GET /api/recommend/personalized`).
+ * @param {string | null | undefined} accessToken
+ */
+export async function getPersonalizedRecommendations(accessToken) {
+  if (!accessToken) return null;
+  const response = await fetch("/api/recommend/personalized", {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "X-Request-Id": generateCorrelationId()
+    }
+  });
+  if (!response.ok) return null;
+  return await response.json();
+}
+
+/**
  * @param {{ videoId?: string, title: string, artist?: string, duration?: number }} params
  */
 export const getLyrics = ({ videoId, title, artist, duration }) => {

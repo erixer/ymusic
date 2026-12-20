@@ -157,6 +157,15 @@ button {
   place-items: center;
   font-weight: 700;
   flex-shrink: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .profile-button b,
@@ -908,19 +917,16 @@ button {
   color: #929aa6;
 }
 
-/* YouTube IFrame Dock (compliant >= 200x200) */
+/* Background YouTube IFrame host (hidden from overlaying the tracklist while keeping playback active) */
 .youtube-dock {
   position: fixed;
-  right: 18px;
-  bottom: 118px;
-  width: 260px;
+  left: -9999px;
+  bottom: 0;
+  width: 200px;
   height: 200px;
-  z-index: 9;
-  background: #000;
-  border: 1px solid #333;
-  border-radius: 8px;
+  opacity: 0;
+  pointer-events: none;
   overflow: hidden;
-  box-shadow: 0 12px 35px #0009;
 }
 
 .yt-frame,
@@ -1289,8 +1295,37 @@ button {
 }
 
 .np-lyrics-head {
-  padding: 16px 24px;
+  padding: 14px 20px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lyrics-sync-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 3px;
+  border-radius: 999px;
+}
+
+.sync-btn {
+  background: transparent;
+  color: #cfd6e0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-btn:hover {
+  background: rgba(183, 239, 88, 0.2);
+  color: #b7ef58;
 }
 
 .np-lyrics-head .eyebrow {
@@ -1433,6 +1468,387 @@ button {
   color: #b7ef58;
   display: grid;
   place-items: center;
+}
+
+/* Google OAuth Button & Divider */
+.google-btn {
+  width: 100%;
+  height: 42px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #11151d;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: opacity 0.15s;
+}
+
+.google-btn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.google-gis-slot {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.google-g {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #11151d;
+  color: #b7ef58;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 11px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+  color: #77808e;
+  font-size: 10px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #272e3a;
+}
+
+/* Profile Modal & Genre Chips */
+.profile-modal {
+  width: min(460px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.profile-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.profile-avatar-lg {
+  width: 58px;
+  height: 58px;
+  font-size: 22px;
+}
+
+.profile-header-info {
+  min-width: 0;
+}
+
+.profile-header-info h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.profile-header-info small {
+  display: block;
+  color: #8b95a4;
+  font-size: 11px;
+  margin-top: 3px;
+}
+
+.profile-badges {
+  display: flex;
+  gap: 6px;
+  margin-top: 7px;
+  flex-wrap: wrap;
+}
+
+.profile-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #1d2430;
+  color: #aeb8c6;
+}
+
+.profile-badge.verified {
+  background: rgba(183, 239, 88, 0.16);
+  color: #b7ef58;
+}
+
+.genre-picker-block {
+  margin: 8px 0 4px;
+}
+
+.genre-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.genre-chip {
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #10141d;
+  color: #9ba5b4;
+  border: 1px solid #2b3342;
+  transition: 0.15s;
+}
+
+.genre-chip:hover {
+  border-color: #4f5c45;
+  color: #fff;
+}
+
+.genre-chip.active {
+  background: #b7ef58;
+  border-color: #b7ef58;
+  color: #10150b;
+}
+
+.logout-btn-full {
+  width: 100%;
+  margin-top: 12px;
+  height: 40px;
+  border-radius: 8px;
+  background: rgba(255, 107, 107, 0.12);
+  border: 1px solid rgba(255, 107, 107, 0.35);
+  color: #ff9c9c;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.logout-btn-full:hover {
+  background: rgba(255, 107, 107, 0.2);
+}
+
+/* Curated Music Albums Grid & Detail */
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.album-card {
+  background: #11151d;
+  border: 1px solid #202630;
+  border-radius: 12px;
+  padding: 12px;
+  transition: 0.2s;
+  min-width: 0;
+}
+
+.album-card:hover {
+  background: #171d26;
+  border-color: #374332;
+  transform: translateY(-2px);
+}
+
+.album-cover-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #1c222d;
+  margin-bottom: 10px;
+}
+
+.album-cover-btn {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  display: block;
+}
+
+.album-cover-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.album-cover-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: #b7ef58;
+}
+
+.album-card:hover .album-play-fab {
+  opacity: 1;
+  transform: none;
+}
+
+.album-title {
+  display: block;
+  width: 100%;
+  background: none;
+  text-align: left;
+  padding: 0;
+  font: 700 13px Manrope;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.album-artist {
+  display: block;
+  font-size: 11px;
+  color: #8f98a6;
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.album-meta {
+  display: block;
+  font-size: 10px;
+  color: #6b7483;
+  margin-top: 4px;
+}
+
+.album-back-btn {
+  margin-bottom: 16px;
+}
+
+.album-hero {
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  background: linear-gradient(120deg, #1a2720, #131922);
+  border: 1px solid #2a372e;
+  border-radius: 16px;
+  padding: 22px;
+  margin-bottom: 20px;
+}
+
+.album-hero img {
+  width: 150px;
+  height: 150px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.album-hero-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.album-hero-info h2 {
+  font: 800 26px Manrope;
+  margin: 0;
+}
+
+.album-hero-info p {
+  margin: 0;
+  font-size: 12px;
+  color: #aab3be;
+  line-height: 1.5;
+}
+
+.album-tracklist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.album-track-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border-bottom: 1px solid #1d222c;
+}
+
+.album-track-row:hover,
+.album-track-row.active {
+  background: #161d26;
+}
+
+.album-track-row.active .album-track-num,
+.album-track-row.active b {
+  color: #b7ef58;
+}
+
+.album-track-num {
+  width: 22px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #7c8594;
+}
+
+.album-track-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  text-align: left;
+  padding: 0;
+}
+
+.album-track-main img {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.album-track-main div {
+  min-width: 0;
+}
+
+.album-track-main b,
+.album-track-main small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.album-track-main b {
+  font-size: 12px;
+}
+
+.album-track-main small {
+  font-size: 10px;
+  color: #828b9a;
+  margin-top: 3px;
+}
+
+.album-track-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .error-banner {
@@ -1678,6 +2094,22 @@ button {
     gap: 10px;
   }
 
+  .album-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .album-hero {
+    flex-direction: column;
+    text-align: center;
+    padding: 18px;
+  }
+
+  .album-hero img {
+    width: 140px;
+    height: 140px;
+  }
+
   .section-head h2 {
     font-size: 17px;
   }
@@ -1752,7 +2184,6 @@ button {
   }
 
   .control-row .control:nth-child(1),
-  .control-row .control:nth-child(2),
   .control-row .control:nth-child(5) {
     display: none;
   }
@@ -1760,13 +2191,6 @@ button {
   .play-main {
     width: 34px;
     height: 34px;
-  }
-
-  .youtube-dock {
-    width: 200px;
-    height: 200px;
-    bottom: calc(142px + env(safe-area-inset-bottom, 0px));
-    right: 8px;
   }
 
   /* Spotify Mobile Fullscreen Now Playing & Lyrics */

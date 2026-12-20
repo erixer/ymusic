@@ -13,6 +13,6 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["src/**/*.js", "src/**/*.jsx", "src/**/*.d.ts", "server/**/*.js"],
+  "include": ["src/**/*.js", "src/**/*.jsx", "src/**/*.d.ts", "server/**/*.js", "api/**/*.js"],
   "exclude": ["node_modules", "dist", "coverage"]
 }

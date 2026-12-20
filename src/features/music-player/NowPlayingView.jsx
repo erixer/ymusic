@@ -47,10 +47,19 @@ export default function NowPlayingView({
   const [mobileTab, setMobileTab] = useState(initialTab);
   const activeLineRef = useRef(null);
 
-  const { lyrics, syncedLines, plainLines, loading, error } = lyricsState;
+  const {
+    lyrics,
+    syncedLines,
+    plainLines,
+    loading,
+    error,
+    syncOffset = 0,
+    nudgeSyncOffset,
+    resetSyncOffset
+  } = lyricsState;
   const activeLyricIndex = useMemo(
-    () => getActiveLyricIndex(syncedLines, currentTime),
-    [syncedLines, currentTime]
+    () => getActiveLyricIndex(syncedLines, currentTime, syncOffset),
+    [syncedLines, currentTime, syncOffset]
   );
 
   // Auto-scroll active synced lyric into center view (Spotify style)
@@ -263,6 +272,35 @@ export default function NowPlayingView({
               <Mic2 size={13} />{" "}
               {syncedLines.length ? "SYNCED LYRICS · TAP LINE TO SEEK" : "LYRICS"}
             </span>
+            {syncedLines.length > 0 && nudgeSyncOffset && (
+              <div className="lyrics-sync-controls" aria-label="Adjust lyrics sync">
+                <button
+                  type="button"
+                  className="sync-btn"
+                  onClick={() => nudgeSyncOffset(-0.5)}
+                  aria-label="Delay lyrics by 0.5 seconds"
+                >
+                  -0.5s
+                </button>
+                <button
+                  type="button"
+                  className="sync-btn"
+                  onClick={() => resetSyncOffset?.()}
+                  title="Reset lyrics sync offset"
+                  aria-label="Reset lyrics sync offset"
+                >
+                  {syncOffset > 0 ? `+${syncOffset.toFixed(1)}s` : `${syncOffset.toFixed(1)}s`}
+                </button>
+                <button
+                  type="button"
+                  className="sync-btn"
+                  onClick={() => nudgeSyncOffset(0.5)}
+                  aria-label="Advance lyrics by 0.5 seconds"
+                >
+                  +0.5s
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="np-lyrics-scroll">
@@ -273,6 +311,7 @@ export default function NowPlayingView({
             {!loading && !error && syncedLines.length > 0 && (
               <div className="lyrics-lines synced">
                 {syncedLines.map((line, idx) => {
+                  if (line.isBreak) return null;
                   const isActive = idx === activeLyricIndex;
                   const isPast = activeLyricIndex > idx;
                   return (
@@ -281,7 +320,7 @@ export default function NowPlayingView({
                       ref={isActive ? activeLineRef : null}
                       type="button"
                       className={`lyric-line ${isActive ? "active" : isPast ? "past" : "upcoming"}`}
-                      onClick={() => onSeek(line.time)}
+                      onClick={() => onSeek(Math.max(0, line.time - syncOffset))}
                     >
                       {line.text}
                     </button>

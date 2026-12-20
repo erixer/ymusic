@@ -13,9 +13,14 @@ import { LyricsService } from "./services/lyrics.service.js";
 import { AuditRepository } from "./repositories/audit.repository.js";
 import { CatalogRepository } from "./repositories/catalog.repository.js";
 import { LyricsRepository } from "./repositories/lyrics.repository.js";
+import { AlbumRepository } from "./repositories/album.repository.js";
+import { PersonalizationRepository } from "./repositories/personalization.repository.js";
+import { PersonalizationService } from "./services/personalization.service.js";
 import { AuditService } from "./services/audit.service.js";
 import { createMusicController } from "./controllers/music.controller.js";
 import { createLyricsController } from "./controllers/lyrics.controller.js";
+import { createAlbumController } from "./controllers/album.controller.js";
+import { createPersonalizationController } from "./controllers/personalization.controller.js";
 import { createAuditController } from "./controllers/audit.controller.js";
 import { createHealthController } from "./controllers/health.controller.js";
 import { createApiRouter } from "./routes/index.js";
@@ -37,6 +42,9 @@ export function createApp(options = {}) {
   const app = express();
 
   app.disable("x-powered-by");
+  if (config.isVercel || config.isProduction) {
+    app.set("trust proxy", 1);
+  }
 
   const appLogger = createLogger({ level: config.logLevel, stream: "application" });
   const auditLogger = createLogger({ level: config.logLevel, stream: "security_audit" });
@@ -64,15 +72,31 @@ export function createApp(options = {}) {
     new CatalogRepository({
       supabaseUrl: config.supabaseUrl,
       supabaseServiceRoleKey: config.supabaseServiceRoleKey,
-      persistFilePath: config.isTest ? null : undefined,
+      persistFilePath: config.isTest || config.isVercel ? null : undefined,
       logger: appLogger
     });
 
   const lyricsRepository = new LyricsRepository({
     supabaseUrl: config.supabaseUrl,
     supabaseServiceRoleKey: config.supabaseServiceRoleKey,
-    persistFilePath: config.isTest ? null : undefined,
+    persistFilePath: config.isTest || config.isVercel ? null : undefined,
     logger: appLogger
+  });
+
+  const albumRepository = new AlbumRepository({
+    supabaseUrl: config.supabaseUrl,
+    supabaseKey: config.supabaseServiceRoleKey || config.supabaseAnonKey,
+    logger: appLogger
+  });
+
+  const personalizationRepository = new PersonalizationRepository({
+    supabaseUrl: config.supabaseUrl,
+    supabaseServiceRoleKey: config.supabaseServiceRoleKey,
+    logger: appLogger
+  });
+
+  const personalizationService = new PersonalizationService({
+    repository: personalizationRepository
   });
 
   const lyricsService = new LyricsService({
@@ -122,6 +146,8 @@ export function createApp(options = {}) {
 
   const musicController = createMusicController({ youtubeService, auditService });
   const lyricsController = createLyricsController({ lyricsService });
+  const albumController = createAlbumController({ albumRepository });
+  const personalizationController = createPersonalizationController({ personalizationService });
   const auditController = createAuditController({ auditService });
   const healthController = createHealthController({
     hasYouTubeKey: Boolean(config.youtubeApiKey)
@@ -132,6 +158,8 @@ export function createApp(options = {}) {
     createApiRouter({
       musicController,
       lyricsController,
+      albumController,
+      personalizationController,
       auditController,
       healthController,
       optionalAuth,
@@ -160,6 +188,7 @@ export function createApp(options = {}) {
     auditService,
     auditRepository,
     catalogRepository,
+    personalizationRepository,
     youtubeService,
     cache
   };

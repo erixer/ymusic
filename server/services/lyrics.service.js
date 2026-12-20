@@ -36,6 +36,34 @@ export function parseTrackMetadata(rawTitle, rawChannel = "") {
 }
 
 /**
+ * Selects the best LRCLIB candidate from search results:
+ * 1. Strongly prefers synced LRC lyrics over plain-only lyrics.
+ * 2. When `targetDuration` (seconds) is known, picks the candidate with the closest duration
+ *    so studio vs live/MV versions stay tightly aligned with vocals.
+ * @param {Array<Record<string, any>>} items
+ * @param {number | undefined} [targetDuration]
+ */
+export function pickBestLyricsMatch(items, targetDuration) {
+  if (!Array.isArray(items) || !items.length) return null;
+
+  const synced = items.filter((i) => Boolean(i?.syncedLyrics));
+  const pool = synced.length > 0 ? synced : items.filter((i) => Boolean(i?.plainLyrics));
+  if (!pool.length) return items[0] || null;
+
+  if (!targetDuration || !Number.isFinite(targetDuration) || targetDuration <= 0) {
+    return pool[0];
+  }
+
+  return [...pool].sort((a, b) => {
+    const diffA =
+      typeof a.duration === "number" ? Math.abs(a.duration - targetDuration) : Number.MAX_SAFE_INTEGER;
+    const diffB =
+      typeof b.duration === "number" ? Math.abs(b.duration - targetDuration) : Number.MAX_SAFE_INTEGER;
+    return diffA - diffB;
+  })[0];
+}
+
+/**
  * Service fetching synced (LRC) and plain lyrics from LRCLIB with DB-first persistence
  * (`public.track_lyrics`) and automatic background prefetch for newly added tracks.
  */
@@ -77,10 +105,10 @@ export class LyricsService {
 
     let match = await this.fetchExact(parsed.trackName, parsed.artist, duration);
     if (!match) {
-      match = await this.fetchSearch(`${parsed.artist} ${parsed.trackName}`.trim());
+      match = await this.fetchSearch(`${parsed.artist} ${parsed.trackName}`.trim(), duration);
     }
     if (!match && parsed.trackName) {
-      match = await this.fetchSearch(parsed.trackName);
+      match = await this.fetchSearch(parsed.trackName, duration);
     }
 
     const result = match
@@ -180,8 +208,9 @@ export class LyricsService {
 
   /**
    * @param {string} query
+   * @param {number | undefined} [targetDuration]
    */
-  async fetchSearch(query) {
+  async fetchSearch(query, targetDuration) {
     try {
       const url = new URL("https://lrclib.net/api/search");
       url.searchParams.set("q", query);
@@ -190,13 +219,7 @@ export class LyricsService {
       });
       if (!res.ok) return null;
       const items = await res.json();
-      if (!Array.isArray(items) || !items.length) return null;
-      return (
-        items.find((i) => i?.syncedLyrics) ||
-        items.find((i) => i?.plainLyrics) ||
-        items[0] ||
-        null
-      );
+      return pickBestLyricsMatch(items, targetDuration);
     } catch {
       return null;
     }

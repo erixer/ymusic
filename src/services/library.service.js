@@ -113,6 +113,20 @@ export function selectNextTrack(queue, shuffle, rng = Math.random) {
 }
 
 /**
+ * Picks a random track from `pool` avoiding `currentTrackId` when other tracks exist.
+ * Used for automatic random next playback outside of Album mode.
+ * @param {import("../types/music.types.js").Track[]} pool
+ * @param {string | null | undefined} currentTrackId
+ * @param {() => number} [rng]
+ */
+export function pickRandomTrack(pool, currentTrackId, rng = Math.random) {
+  if (!pool?.length) return null;
+  const candidates = pool.filter((t) => t?.id && t.id !== currentTrackId);
+  const source = candidates.length > 0 ? candidates : pool;
+  return source[Math.floor(rng() * source.length)] || null;
+}
+
+/**
  * Records a track at the top of the recently played list (deduplicated & bounded).
  * @param {import("../types/music.types.js").Track[]} recent
  * @param {import("../types/music.types.js").Track} track

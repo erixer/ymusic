@@ -25,12 +25,25 @@ function loadYouTubeAPI() {
   return apiPromise;
 }
 
-export default function YouTubePlayer({ track, onEnded, onReady, onError, onPlayStateChange }) {
+export default function YouTubePlayer({
+  track,
+  playing = true,
+  onEnded,
+  onReady,
+  onError,
+  onPlayStateChange
+}) {
   const mountRef = useRef(null);
   const playerRef = useRef(null);
+  const shouldPlayRef = useRef(playing);
+  const transitioningUntilRef = useRef(0);
   const onEndedRef = useRef(onEnded);
   const onErrorRef = useRef(onError);
   const onPlayStateRef = useRef(onPlayStateChange);
+
+  useEffect(() => {
+    shouldPlayRef.current = playing;
+  }, [playing]);
 
   useEffect(() => {
     onEndedRef.current = onEnded;
@@ -50,23 +63,55 @@ export default function YouTubePlayer({ track, onEnded, onReady, onError, onPlay
 
     loadYouTubeAPI().then((YT) => {
       if (!alive || !mountRef.current) return;
+
       if (playerRef.current) {
-        playerRef.current.loadVideoById(track.id);
+        // Avoid double-loading if usePlayer already loaded this exact videoId inside the click gesture
+        if (playerRef.current.__mfLoadedVideoId !== track.id) {
+          playerRef.current.__mfLoadedVideoId = track.id;
+          transitioningUntilRef.current = Date.now() + 2000;
+          playerRef.current.loadVideoById(track.id);
+        }
+        if (shouldPlayRef.current) {
+          playerRef.current.playVideo?.();
+        }
         return;
       }
-      playerRef.current = new YT.Player(mountRef.current, {
+
+      transitioningUntilRef.current = Date.now() + 2000;
+      const ytPlayer = new YT.Player(mountRef.current, {
         width: "100%",
         height: "100%",
         videoId: track.id,
-        playerVars: { playsinline: 1, origin: window.location.origin, rel: 0 },
+        playerVars: { autoplay: 1, playsinline: 1, origin: window.location.origin, rel: 0 },
         events: {
-          onReady: (e) => onReady?.(e.target),
+          onReady: (e) => {
+            e.target.__mfLoadedVideoId = track.id;
+            e.target.__mfMarkTransition = (nextVideoId) => {
+              e.target.__mfLoadedVideoId = nextVideoId;
+              transitioningUntilRef.current = Date.now() + 2000;
+            };
+            onReady?.(e.target);
+            if (shouldPlayRef.current) {
+              e.target.playVideo?.();
+            }
+          },
           onStateChange: (e) => {
             if (e.data === YT.PlayerState.ENDED) {
               onEndedRef.current?.();
             } else if (e.data === YT.PlayerState.PLAYING) {
+              transitioningUntilRef.current = 0;
               onPlayStateRef.current?.(true);
+            } else if (e.data === YT.PlayerState.CUED) {
+              // If YouTube cued the next/previous track instead of auto-starting, force playVideo()
+              if (shouldPlayRef.current) {
+                e.target.playVideo?.();
+              }
             } else if (e.data === YT.PlayerState.PAUSED) {
+              // Ignore transient PAUSED events emitted by YouTube while switching videos
+              if (Date.now() < transitioningUntilRef.current && shouldPlayRef.current) {
+                e.target.playVideo?.();
+                return;
+              }
               onPlayStateRef.current?.(false);
             }
           },
@@ -77,6 +122,8 @@ export default function YouTubePlayer({ track, onEnded, onReady, onError, onPlay
           }
         }
       });
+      ytPlayer.__mfLoadedVideoId = track.id;
+      playerRef.current = ytPlayer;
     });
 
     return () => {

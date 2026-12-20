@@ -1,20 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { selectNextTrack } from "../services/library.service.js";
+import { pickRandomTrack, selectNextTrack } from "../services/library.service.js";
 import { PLAYBACK_RATES } from "../constants/app.constants.js";
 
 /**
- * Manages playback state, live timeline progress, seek, volume, previous track history,
- * playback speed, sleep timer, shuffle, and repeat controls.
+ * Manages playback state, live timeline progress, seek, volume, Next & Previous (Reverse),
+ * album sequential order vs automatic random next outside albums, playback speed, and sleep timer.
  * @param {{
  *   queue: import("../types/music.types.js").Track[],
  *   setQueue: Function,
+ *   catalogPool?: import("../types/music.types.js").Track[],
  *   onTrackPlay?: (track: import("../types/music.types.js").Track) => void,
  *   onSleepTimerExpired?: () => void
  * }} options
  */
-export function usePlayer({ queue, setQueue, onTrackPlay, onSleepTimerExpired }) {
+export function usePlayer({
+  queue,
+  setQueue,
+  catalogPool = [],
+  onTrackPlay,
+  onSleepTimerExpired
+}) {
   const [track, setTrack] = useState(null);
   const [history, setHistory] = useState([]);
+  /** @type {[{ type: "general" | "album", albumId?: string, albumTitle?: string, tracks?: import("../types/music.types.js").Track[] }, Function]} */
+  const [playbackContext, setPlaybackContext] = useState({ type: "general" });
   const [player, setPlayer] = useState(null);
   const [playing, setPlaying] = useState(false);
   const [shuffle, setShuffle] = useState(false);
@@ -30,59 +39,147 @@ export function usePlayer({ queue, setQueue, onTrackPlay, onSleepTimerExpired })
   const sleepTimeoutRef = useRef(null);
 
   const playTrack = useCallback(
-    (nextTrackItem, { recordHistory = true } = {}) => {
+    (nextTrackItem, { recordHistory = true, context = undefined } = {}) => {
       setPlayerError("");
       setCurrentTime(0);
       setDuration(0);
+      if (context !== undefined) {
+        setPlaybackContext(context);
+      }
       if (recordHistory && track && track.id !== nextTrackItem.id) {
         setHistory((prev) => [track, ...prev].slice(0, 30));
       }
       setTrack(nextTrackItem);
       setPlaying(true);
       onTrackPlay?.(nextTrackItem);
-      if (player && track?.id === nextTrackItem.id) {
-        player.seekTo?.(0, true);
-        player.playVideo?.();
+
+      if (player) {
+        if (track?.id === nextTrackItem.id) {
+          player.seekTo?.(0, true);
+          player.playVideo?.();
+        } else {
+          // Mark transition & load exactly ONCE synchronously inside the user gesture for reliable autoplay
+          player.__mfMarkTransition?.(nextTrackItem.id);
+          player.loadVideoById?.(nextTrackItem.id);
+          player.playVideo?.();
+        }
       }
     },
     [player, track, onTrackPlay]
   );
 
+  const playAlbumTrack = useCallback(
+    (album, selectedTrack) => {
+      const target = selectedTrack || album?.tracks?.[0];
+      if (!target) return;
+      playTrack(target, {
+        context: {
+          type: "album",
+          albumId: album.id,
+          albumTitle: album.title,
+          tracks: album.tracks || []
+        }
+      });
+    },
+    [playTrack]
+  );
+
+  const playGeneralTrack = useCallback(
+    (selectedTrack) => {
+      playTrack(selectedTrack, { context: { type: "general" } });
+    },
+    [playTrack]
+  );
+
+  const togglePlay = useCallback(() => {
+    if (!track) return;
+    setPlaying((prev) => {
+      const next = !prev;
+      if (next) {
+        player?.playVideo?.();
+      } else {
+        player?.pauseVideo?.();
+      }
+      return next;
+    });
+  }, [player, track]);
+
   const previousTrack = useCallback(() => {
     if (!track) return;
-    // Spotify behavior: if > 3 seconds into song (or no history), restart current track
-    if (currentTime > 3 || !history.length) {
-      setCurrentTime(0);
-      player?.seekTo?.(0, true);
-      player?.playVideo?.();
-      setPlaying(true);
+
+    // Album mode: go to previous track in exact album order
+    if (playbackContext.type === "album" && playbackContext.tracks?.length) {
+      const idx = playbackContext.tracks.findIndex((t) => t.id === track.id);
+      if (idx > 0) {
+        playTrack(playbackContext.tracks[idx - 1], { recordHistory: false });
+        return;
+      }
+    }
+
+    // General mode: go back through playback history immediately
+    if (history.length > 0) {
+      const [prev, ...rest] = history;
+      setHistory(rest);
+      setQueue((old) => [track, ...old]);
+      playTrack(prev, { recordHistory: false });
       return;
     }
-    const [prev, ...rest] = history;
-    setHistory(rest);
-    setQueue((old) => [track, ...old]);
-    playTrack(prev, { recordHistory: false });
-  }, [track, currentTime, history, player, setQueue, playTrack]);
+
+    // Fallback when at very first track: replay from start and ensure playing
+    setCurrentTime(0);
+    setPlaying(true);
+    player?.seekTo?.(0, true);
+    player?.playVideo?.();
+  }, [track, playbackContext, history, player, setQueue, playTrack]);
 
   const nextTrack = useCallback(() => {
-    const { next, remaining } = selectNextTrack(queue, shuffle);
-    if (!next) {
-      setPlaying(false);
+    // 1. Album mode: ALWAYS play the next track in exact album order
+    if (playbackContext.type === "album" && playbackContext.tracks?.length && track) {
+      const idx = playbackContext.tracks.findIndex((t) => t.id === track.id);
+      if (idx >= 0 && idx + 1 < playbackContext.tracks.length) {
+        playTrack(playbackContext.tracks[idx + 1]);
+        return;
+      }
+      if (repeat) {
+        playTrack(playbackContext.tracks[0]);
+      } else {
+        setPlaying(false);
+        player?.pauseVideo?.();
+      }
       return;
     }
-    setQueue(remaining);
-    playTrack(next);
-  }, [queue, shuffle, setQueue, playTrack]);
+
+    // 2. Explicit user queue takes priority if non-empty
+    if (queue.length > 0) {
+      const { next, remaining } = selectNextTrack(queue, shuffle);
+      if (next) {
+        setQueue(remaining);
+        playTrack(next);
+        return;
+      }
+    }
+
+    // 3. Outside album mode with empty queue: automatically pick a RANDOM next track from catalog
+    const randomNext = pickRandomTrack(catalogPool, track?.id);
+    if (randomNext) {
+      playTrack(randomNext);
+      return;
+    }
+
+    setPlaying(false);
+    player?.pauseVideo?.();
+  }, [playbackContext, track, repeat, queue, shuffle, setQueue, catalogPool, player, playTrack]);
 
   const handleTrackEnded = useCallback(() => {
-    if (repeat) {
+    if (repeat && playbackContext.type !== "album") {
       setCurrentTime(0);
+      setPlaying(true);
       player?.seekTo?.(0, true);
       player?.playVideo?.();
     } else {
       nextTrack();
     }
-  }, [repeat, player, nextTrack]);
+  }, [repeat, playbackContext.type, player, nextTrack]);
 
   const seekTo = useCallback(
     (seconds) => {
@@ -138,12 +235,13 @@ export function usePlayer({ queue, setQueue, onTrackPlay, onSleepTimerExpired })
       if (minutes > 0) {
         sleepTimeoutRef.current = window.setTimeout(() => {
           setPlaying(false);
+          player?.pauseVideo?.();
           setSleepTimerMinutes(0);
           onSleepTimerExpired?.();
         }, minutes * 60 * 1000);
       }
     },
-    [onSleepTimerExpired]
+    [player, onSleepTimerExpired]
   );
 
   useEffect(() => {
@@ -154,24 +252,12 @@ export function usePlayer({ queue, setQueue, onTrackPlay, onSleepTimerExpired })
     };
   }, []);
 
-  // Sync play/pause to YouTube IFrame Player
-  useEffect(() => {
-    if (!player || !track) return;
-    if (playing) {
-      player.playVideo?.();
-    } else {
-      player.pauseVideo?.();
-    }
-  }, [playing, player, track]);
-
-  // Apply volume & playback rate when player becomes ready
   useEffect(() => {
     if (!player) return;
     player.setVolume?.(volume);
     player.setPlaybackRate?.(playbackRate);
   }, [player, volume, playbackRate]);
 
-  // Live timeline polling (250ms for smooth progress bar & synced lyrics)
   useEffect(() => {
     if (!player || !track) return undefined;
     const poll = () => {
@@ -181,16 +267,19 @@ export function usePlayer({ queue, setQueue, onTrackPlay, onSleepTimerExpired })
       if (Number.isFinite(dur) && dur > 0) setDuration(dur);
     };
     poll();
-    const timer = window.setInterval(poll, 250);
+    // 80ms high-precision polling keeps synced lyrics tightly locked to vocals
+    const timer = window.setInterval(poll, 80);
     return () => window.clearInterval(timer);
   }, [player, track]);
 
   return {
     track,
+    playbackContext,
     player,
     setPlayer,
     playing,
     setPlaying,
+    togglePlay,
     shuffle,
     setShuffle,
     repeat,
@@ -203,7 +292,8 @@ export function usePlayer({ queue, setQueue, onTrackPlay, onSleepTimerExpired })
     muted,
     playbackRate,
     sleepTimerMinutes,
-    playTrack,
+    playTrack: playGeneralTrack,
+    playAlbumTrack,
     previousTrack,
     nextTrack,
     handleTrackEnded,

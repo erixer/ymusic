@@ -4,6 +4,7 @@ import {
   createPlaylistItem,
   deletePlaylistItem,
   enqueueTrack,
+  pickRandomTrack,
   recordRecentlyPlayed,
   removeQueueTrack,
   removeTrackFromPlaylist,
@@ -94,5 +95,11 @@ describe("library.service", () => {
     const removed = toggleTrackInPlaylist(added.playlists, created.id, trackA);
     expect(removed.added).toBe(false);
     expect(removed.playlists[0].tracks).toHaveLength(0);
+  });
+
+  it("picks a random next track avoiding the currently playing track", () => {
+    const picked = pickRandomTrack([trackA, trackB], trackA.id, () => 0);
+    expect(picked?.id).toBe(trackB.id);
+    expect(pickRandomTrack([], trackA.id)).toBeNull();
   });
 });

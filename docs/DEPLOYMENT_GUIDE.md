@@ -4,7 +4,30 @@
 
 MusicFlow requires a **Node.js 20+ runtime** for the Express backend (`server/index.js`) so `YOUTUBE_API_KEY` remains strictly server-side. Static-only hosting cannot run `server/` unless API routes are ported to serverless functions.
 
-## Build & Start
+## Deploying to Vercel (Recommended)
+
+The repository is pre-configured for full-stack Vercel deployment via [`vercel.json`](../vercel.json) and [`api/index.js`](../api/index.js):
+
+- **Frontend (`dist/`)**: Built with `npm run build` and served from Vercel CDN with SPA fallback and PWA headers.
+- **Backend (`/api/*`)**: Routed to `api/index.js` (Express Serverless Function). On Vercel, local JSON disk fallbacks are automatically disabled (`VERCEL=1`), `trust proxy` is enabled, and `VERCEL_URL` / `VERCEL_PROJECT_PRODUCTION_URL` are automatically added to the CORS allowlist.
+
+### Vercel Environment Variables
+
+Add these in **Vercel Dashboard → Project Settings → Environment Variables** (never commit `.env`):
+
+- `YOUTUBE_API_KEY` *(Server-only)*
+- `SUPABASE_SERVICE_ROLE_KEY` *(Server-only — never prefix with `VITE_`)*
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_ANON_KEY`
+- `VITE_GOOGLE_CLIENT_ID` *(Optional — for Google Identity Services branding)*
+- `CLIENT_ORIGIN` *(e.g. `https://your-app.vercel.app`)*
+
+### Post-Deploy Auth Checklist
+
+1. **Google Cloud Console → OAuth Web Client → Authorized JavaScript origins**: add `https://your-app.vercel.app`.
+2. **Supabase Dashboard → Authentication → URL Configuration**: set **Site URL** to `https://your-app.vercel.app` and add `https://your-app.vercel.app/**` to **Redirect URLs**.
+
+## Build & Start (Self-Hosted Node.js)
 
 ```bash
 npm ci

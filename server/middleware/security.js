@@ -8,7 +8,11 @@ import { AuthorizationError } from "../utils/errors.js";
  * @param {{ supabaseUrl?: string }} config
  */
 export function createHelmetMiddleware(config) {
-  const connectSrc = ["'self'", "https://www.googleapis.com"];
+  const connectSrc = [
+    "'self'",
+    "https://www.googleapis.com",
+    "https://accounts.google.com/gsi/"
+  ];
   if (config.supabaseUrl) {
     try {
       const origin = new URL(config.supabaseUrl).origin;
@@ -23,17 +27,28 @@ export function createHelmetMiddleware(config) {
       useDefaults: true,
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "https://www.youtube.com", "https://s.ytimg.com"],
-        frameSrc: ["'self'", "https://www.youtube.com", "https://www.youtube-nocookie.com"],
+        scriptSrc: [
+          "'self'",
+          "https://www.youtube.com",
+          "https://s.ytimg.com",
+          "https://accounts.google.com/gsi/client"
+        ],
+        frameSrc: [
+          "'self'",
+          "https://www.youtube.com",
+          "https://www.youtube-nocookie.com",
+          "https://accounts.google.com/gsi/"
+        ],
         imgSrc: [
           "'self'",
           "data:",
           "https://i.ytimg.com",
           "https://yt3.ggpht.com",
-          "https://*.ytimg.com"
+          "https://*.ytimg.com",
+          "https://*.googleusercontent.com"
         ],
         connectSrc,
-        styleSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com/gsi/style"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
@@ -41,6 +56,7 @@ export function createHelmetMiddleware(config) {
       }
     },
     crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
     referrerPolicy: { policy: "strict-origin-when-cross-origin" }
   });
 }

@@ -76,7 +76,162 @@ export async function signUpWithPassword(input) {
     resourceId: data.user?.id || null,
     status: AUDIT_STATUS.SUCCESS
   });
-  return { user: data.user, message: "Cek email untuk konfirmasi akun." };
+  return {
+    user: data.user,
+    requiresVerification: !data.session,
+    message: "Akun berhasil dibuat. Cek kotak masuk email Anda untuk verifikasi sebelum masuk."
+  };
+}
+
+/**
+ * Initiates Google OAuth sign-in via Supabase Auth.
+ */
+export async function signInWithGoogle() {
+  if (!hasSupabase || !supabase) {
+    return { error: "Supabase belum dikonfigurasi." };
+  }
+
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: typeof window !== "undefined" ? window.location.origin : undefined
+    }
+  });
+
+  if (error) {
+    auditService.logEvent({
+      action: AUDIT_ACTIONS.AUTH_LOGIN_FAILURE,
+      resourceType: AUDIT_RESOURCES.AUTH,
+      status: AUDIT_STATUS.FAILURE,
+      metadata: { provider: "google", reason: error.message }
+    });
+    return { error: error.message };
+  }
+
+  return { message: "Mengalihkan ke Google..." };
+}
+
+/**
+ * Exchanges a Google Identity Services (GIS) ID token with Supabase Auth.
+ * Displays the app name configured in Google Cloud Branding (e.g., YMusic)
+ * instead of the Supabase project domain.
+ * @param {string} idToken
+ * @param {string} [nonce]
+ */
+export async function signInWithGoogleIdToken(idToken, nonce) {
+  if (!hasSupabase || !supabase) {
+    return { error: "Supabase belum dikonfigurasi." };
+  }
+  if (!idToken || typeof idToken !== "string") {
+    return { error: "Token login Google tidak valid." };
+  }
+
+  const { data, error } = await supabase.auth.signInWithIdToken({
+    provider: "google",
+    token: idToken,
+    nonce
+  });
+
+  if (error) {
+    auditService.logEvent({
+      action: AUDIT_ACTIONS.AUTH_LOGIN_FAILURE,
+      resourceType: AUDIT_RESOURCES.AUTH,
+      status: AUDIT_STATUS.FAILURE,
+      metadata: { provider: "google_gis", reason: error.message }
+    });
+    return { error: error.message };
+  }
+
+  auditService.logEvent({
+    action: AUDIT_ACTIONS.AUTH_LOGIN_SUCCESS,
+    resourceType: AUDIT_RESOURCES.AUTH,
+    resourceId: data.user?.id || null,
+    status: AUDIT_STATUS.SUCCESS,
+    metadata: { provider: "google_gis" }
+  });
+  return { user: data.user, message: "Berhasil masuk dengan Google." };
+}
+
+/**
+ * Resends the email verification link for a newly registered email address.
+ * @param {string} email
+ */
+export async function resendVerificationEmail(email) {
+  const parsed = passwordResetSchema.safeParse({ email });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message || "Masukkan alamat email yang valid." };
+  }
+  if (!hasSupabase || !supabase) {
+    return { error: "Supabase belum dikonfigurasi." };
+  }
+
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: parsed.data.email,
+    options: {
+      emailRedirectTo: typeof window !== "undefined" ? window.location.origin : undefined
+    }
+  });
+
+  if (error) return { error: error.message };
+  return { message: "Email verifikasi telah dikirim ulang. Cek inbox atau folder spam Anda." };
+}
+
+/**
+ * Fetches the authenticated user's profile row from `public.user_profiles`.
+ * @param {string} userId
+ */
+export async function fetchUserProfile(userId) {
+  if (!hasSupabase || !supabase || !userId) return null;
+  const { data, error } = await supabase
+    .from("user_profiles")
+    .select("id, email, full_name, avatar_url, auth_provider, email_verified, favorite_genres")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return data;
+}
+
+/**
+ * Updates the authenticated user's display name, avatar URL (HTTPS only), and preferred genres.
+ * Protected by Supabase RLS (`(select auth.uid()) = id`).
+ * @param {string} userId
+ * @param {{ fullName: string, avatarUrl?: string, favoriteGenres?: string[] }} input
+ */
+export async function updateUserProfile(userId, { fullName, avatarUrl = "", favoriteGenres = [] }) {
+  const cleanName = String(fullName || "").trim();
+  if (cleanName.length < 1 || cleanName.length > 80) {
+    return { error: "Nama tampilan harus antara 1 hingga 80 karakter." };
+  }
+  const cleanAvatar = String(avatarUrl || "").trim();
+  if (cleanAvatar && !cleanAvatar.startsWith("https://")) {
+    return { error: "Avatar URL harus diawali dengan https://" };
+  }
+  const cleanGenres = Array.isArray(favoriteGenres)
+    ? favoriteGenres.map((g) => String(g).trim()).filter(Boolean).slice(0, 10)
+    : [];
+
+  if (!hasSupabase || !supabase || !userId) {
+    return { error: "Supabase belum dikonfigurasi." };
+  }
+
+  const { data, error } = await supabase
+    .from("user_profiles")
+    .update({
+      full_name: cleanName,
+      avatar_url: cleanAvatar || null,
+      favorite_genres: cleanGenres,
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", userId)
+    .select("id, email, full_name, avatar_url, auth_provider, email_verified, favorite_genres")
+    .single();
+
+  if (error) {
+    return { error: error.message };
+  }
+  return { profile: data, message: "Profil dan preferensi genre berhasil diperbarui." };
 }
 
 /**

@@ -36,7 +36,7 @@ export default [
     }
   },
   {
-    files: ["server/**/*.js", "vite.config.js", "vitest.config.js", "eslint.config.js"],
+    files: ["api/**/*.js", "server/**/*.js", "vite.config.js", "vitest.config.js", "eslint.config.js"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",

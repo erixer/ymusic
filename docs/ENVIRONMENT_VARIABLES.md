@@ -31,3 +31,4 @@ Embedded into the frontend bundle by Vite (`src/lib/supabase.js`):
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | Optional | Public Supabase project URL |
 | `VITE_SUPABASE_ANON_KEY` | Optional | Public Supabase publishable/anon key (safe only because RLS is enforced on all tables) |
+| `VITE_GOOGLE_CLIENT_ID` | Optional | Public Google OAuth Web Client ID for Google Identity Services (`signInWithIdToken`) so Google login shows the app name (`YMusic`) instead of the Supabase domain |
