@@ -38,9 +38,9 @@ export default defineConfig({
         ]
       },
       manifest: {
-        name: "MusicFlow",
-        short_name: "MusicFlow",
-        description: "Discover music from YouTube",
+        name: "YMusic",
+        short_name: "YMusic",
+        description: "Discover and stream music with YMusic",
         theme_color: "#090b10",
         background_color: "#090b10",
         display: "standalone",

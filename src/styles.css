@@ -2339,3 +2339,132 @@ button {
     bottom: calc(144px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* Mobile & Tablet PWA Install Popup (above top search bar) */
+.pwa-install-banner {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .pwa-install-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(183, 239, 88, 0.14), rgba(20, 25, 35, 0.94));
+    border: 1px solid rgba(183, 239, 88, 0.32);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    animation: pwaSlideDown 0.25s ease-out;
+  }
+
+  .pwa-install-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .pwa-install-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .pwa-install-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: #b7ef58;
+    color: #10150b;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .pwa-install-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .pwa-install-copy strong {
+    font-size: 13px;
+    font-weight: 700;
+    color: #f4f5f7;
+    line-height: 1.25;
+  }
+
+  .pwa-install-copy span {
+    font-size: 11px;
+    color: #b4becb;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pwa-install-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .pwa-install-btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: #b7ef58;
+    color: #10150b;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pwa-install-btn:active {
+    transform: scale(0.97);
+  }
+
+  .pwa-install-close {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    color: #cfd6e0;
+    display: grid;
+    place-items: center;
+  }
+
+  .pwa-install-hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(9, 11, 16, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: #d7dee8;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .pwa-install-hint svg {
+    color: #b7ef58;
+    flex-shrink: 0;
+  }
+}
+
+@keyframes pwaSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

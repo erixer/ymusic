@@ -7,6 +7,7 @@ import TrackGrid from "../components/shared/TrackGrid.jsx";
 import ProtectedRoute from "../components/shared/ProtectedRoute.jsx";
 import UserAvatar from "../components/shared/UserAvatar.jsx";
 import Toast from "../components/shared/Toast.jsx";
+import PwaInstallBanner from "../components/shared/PwaInstallBanner.jsx";
 import SearchBar from "../features/music-search/SearchBar.jsx";
 import AuthModal from "../features/authentication/AuthModal.jsx";
 import ProfileModal from "../features/authentication/ProfileModal.jsx";
@@ -23,6 +24,7 @@ import { useLibrary } from "../hooks/useLibrary.js";
 import { useMusicDiscovery } from "../hooks/useMusicDiscovery.js";
 import { usePlayer } from "../hooks/usePlayer.js";
 import { useLyrics } from "../hooks/useLyrics.js";
+import { usePwaInstall } from "../hooks/usePwaInstall.js";
 import { NAV_PAGES } from "../constants/app.constants.js";
 import { toSafeExternalUrl } from "../utils/sanitize.js";
 import { buildTrackShareUrl, extractSharedTrackId } from "../utils/share.js";
@@ -107,6 +109,7 @@ export default function App() {
     onSleepTimerExpired: () => showToast("Sleep timer ended — playback paused")
   });
   const lyricsState = useLyrics(playerState.track, playerState.duration);
+  const pwaInstall = usePwaInstall();
 
   const handleSearch = async (e) => {
     e?.preventDefault();
@@ -294,6 +297,20 @@ export default function App() {
       />
 
       <main className="main-area">
+        <PwaInstallBanner
+          visible={pwaInstall.shouldShowBanner}
+          canNativeInstall={pwaInstall.canNativeInstall}
+          isIos={pwaInstall.isIos}
+          onInstall={async () => {
+            const res = await pwaInstall.promptInstall();
+            if (res.outcome === "accepted") {
+              showToast("YMusic app installed!");
+            }
+            return res;
+          }}
+          onDismiss={pwaInstall.dismiss}
+        />
+
         <header className="topbar">
           <SearchBar
             query={discovery.query}

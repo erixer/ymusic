@@ -10,6 +10,7 @@ import AuthModal from "../../src/features/authentication/AuthModal.jsx";
 import ProtectedRoute from "../../src/components/shared/ProtectedRoute.jsx";
 import AlbumGrid from "../../src/features/albums/AlbumGrid.jsx";
 import ProfileModal from "../../src/features/authentication/ProfileModal.jsx";
+import PwaInstallBanner from "../../src/components/shared/PwaInstallBanner.jsx";
 
 const sampleTrack = {
   id: "jfKfPfyJRdk",
@@ -280,5 +281,40 @@ describe("UI Components", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
 
     delete /** @type {any} */ (window).google;
+  });
+
+  it("PwaInstallBanner triggers native install, shows iOS guide fallback, and dismisses", async () => {
+    const user = userEvent.setup();
+    const onInstall = vi.fn().mockResolvedValue({ outcome: "accepted" });
+    const onDismiss = vi.fn();
+
+    const { rerender } = render(
+      <PwaInstallBanner
+        visible
+        canNativeInstall
+        isIos={false}
+        onInstall={onInstall}
+        onDismiss={onDismiss}
+      />
+    );
+
+    expect(screen.getByText(/install ymusic app/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^install$/i }));
+    expect(onInstall).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: /tutup popup install/i }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <PwaInstallBanner
+        visible
+        canNativeInstall={false}
+        isIos
+        onInstall={onInstall}
+        onDismiss={onDismiss}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: /^install$/i }));
+    expect(screen.getByText(/add to home screen/i)).toBeInTheDocument();
   });
 });
