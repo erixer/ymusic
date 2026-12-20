@@ -37,6 +37,7 @@ export default function YouTubePlayer({
   const playerRef = useRef(null);
   const shouldPlayRef = useRef(playing);
   const transitioningUntilRef = useRef(0);
+  const hiddenResumeUntilRef = useRef(0);
   const onEndedRef = useRef(onEnded);
   const onErrorRef = useRef(onError);
   const onPlayStateRef = useRef(onPlayStateChange);
@@ -56,6 +57,23 @@ export default function YouTubePlayer({
   useEffect(() => {
     onPlayStateRef.current = onPlayStateChange;
   }, [onPlayStateChange]);
+
+  // Keep playback resilient when mobile screen locks or app goes to background
+  useEffect(() => {
+    if (typeof document === "undefined") return undefined;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden" && shouldPlayRef.current) {
+        hiddenResumeUntilRef.current = Date.now() + 2000;
+        playerRef.current?.playVideo?.();
+      } else if (document.visibilityState === "visible" && shouldPlayRef.current) {
+        playerRef.current?.playVideo?.();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -85,6 +103,10 @@ export default function YouTubePlayer({
         playerVars: { autoplay: 1, playsinline: 1, origin: window.location.origin, rel: 0 },
         events: {
           onReady: (e) => {
+            const iframe = e.target.getIframe?.();
+            if (iframe) {
+              iframe.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture; fullscreen");
+            }
             e.target.__mfLoadedVideoId = track.id;
             e.target.__mfMarkTransition = (nextVideoId) => {
               e.target.__mfLoadedVideoId = nextVideoId;
@@ -109,6 +131,12 @@ export default function YouTubePlayer({
             } else if (e.data === YT.PlayerState.PAUSED) {
               // Ignore transient PAUSED events emitted by YouTube while switching videos
               if (Date.now() < transitioningUntilRef.current && shouldPlayRef.current) {
+                e.target.playVideo?.();
+                return;
+              }
+              // Attempt automatic resume if mobile browser paused playback right as screen locked / backgrounded
+              if (Date.now() < hiddenResumeUntilRef.current && shouldPlayRef.current) {
+                hiddenResumeUntilRef.current = 0;
                 e.target.playVideo?.();
                 return;
               }

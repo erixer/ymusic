@@ -91,6 +91,18 @@ export function usePlayer({
     [playTrack]
   );
 
+  const play = useCallback(() => {
+    if (!track) return;
+    setPlaying(true);
+    player?.playVideo?.();
+  }, [player, track]);
+
+  const pause = useCallback(() => {
+    if (!track) return;
+    setPlaying(false);
+    player?.pauseVideo?.();
+  }, [player, track]);
+
   const togglePlay = useCallback(() => {
     if (!track) return;
     setPlaying((prev) => {
@@ -279,6 +291,8 @@ export function usePlayer({
     setPlayer,
     playing,
     setPlaying,
+    play,
+    pause,
     togglePlay,
     shuffle,
     setShuffle,

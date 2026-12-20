@@ -25,6 +25,7 @@ import { useMusicDiscovery } from "../hooks/useMusicDiscovery.js";
 import { usePlayer } from "../hooks/usePlayer.js";
 import { useLyrics } from "../hooks/useLyrics.js";
 import { usePwaInstall } from "../hooks/usePwaInstall.js";
+import { useMediaSession } from "../hooks/useMediaSession.js";
 import { NAV_PAGES } from "../constants/app.constants.js";
 import { toSafeExternalUrl } from "../utils/sanitize.js";
 import { buildTrackShareUrl, extractSharedTrackId } from "../utils/share.js";
@@ -110,6 +111,20 @@ export default function App() {
   });
   const lyricsState = useLyrics(playerState.track, playerState.duration);
   const pwaInstall = usePwaInstall();
+
+  useMediaSession({
+    track: playerState.track,
+    albumTitle: playerState.playbackContext?.albumTitle || "YMusic",
+    playing: playerState.playing,
+    currentTime: playerState.currentTime,
+    duration: playerState.duration,
+    playbackRate: playerState.playbackRate,
+    onPlay: playerState.play,
+    onPause: playerState.pause,
+    onPrevious: playerState.previousTrack,
+    onNext: playerState.nextTrack,
+    onSeek: playerState.seekTo
+  });
 
   const handleSearch = async (e) => {
     e?.preventDefault();
