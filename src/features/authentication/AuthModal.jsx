@@ -1,8 +1,16 @@
 import { useState } from "react";
 import { Lock, Mail, Music2, X } from "lucide-react";
 
-export default function AuthModal({ hasSupabase, onSignIn, onSignUp, onResetPassword, onClose }) {
-  const [authMode, setAuthMode] = useState("login");
+export default function AuthModal({
+  hasSupabase,
+  initialMode = "login",
+  onSignIn,
+  onSignUp,
+  onResetPassword,
+  onUpdatePassword,
+  onClose
+}) {
+  const [authMode, setAuthMode] = useState(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authMessage, setAuthMessage] = useState("");
@@ -14,12 +22,17 @@ export default function AuthModal({ hasSupabase, onSignIn, onSignUp, onResetPass
     setSubmitting(true);
     try {
       const result =
-        authMode === "reset"
-          ? await onResetPassword(email)
-          : authMode === "signup"
-            ? await onSignUp(email, password)
-            : await onSignIn(email, password);
-      setAuthMessage(result.error || result.message || "");
+        authMode === "update-password"
+          ? await onUpdatePassword?.(password)
+          : authMode === "reset"
+            ? await onResetPassword(email)
+            : authMode === "signup"
+              ? await onSignUp(email, password)
+              : await onSignIn(email, password);
+      setAuthMessage(result?.error || result?.message || "");
+      if (authMode === "login" && result && !result.error) {
+        onClose?.();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -35,28 +48,34 @@ export default function AuthModal({ hasSupabase, onSignIn, onSignUp, onResetPass
           <Music2 />
         </div>
         <h2>
-          {authMode === "login"
-            ? "Welcome back"
-            : authMode === "signup"
-              ? "Create your account"
-              : "Reset your password"}
+          {authMode === "update-password"
+            ? "Set new password"
+            : authMode === "login"
+              ? "Welcome back"
+              : authMode === "signup"
+                ? "Create your account"
+                : "Reset your password"}
         </h2>
         <p>
-          {authMode === "reset"
-            ? "Enter your email address to receive a password reset link."
-            : "Sign in to sync your music library across devices."}
+          {authMode === "update-password"
+            ? "Choose a new password for your MusicFlow account."
+            : authMode === "reset"
+              ? "Enter your email address to receive a password reset link."
+              : "Sign in to sync your music library across devices."}
         </p>
         <form onSubmit={handleSubmit}>
-          <label>
-            <Mail size={16} />
-            <input
-              type="email"
-              required
-              placeholder="Email address"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
+          {authMode !== "update-password" && (
+            <label>
+              <Mail size={16} />
+              <input
+                type="email"
+                required
+                placeholder="Email address"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+          )}
           {authMode !== "reset" && (
             <label>
               <Lock size={16} />
@@ -64,18 +83,24 @@ export default function AuthModal({ hasSupabase, onSignIn, onSignUp, onResetPass
                 type="password"
                 minLength={6}
                 required
-                placeholder="Password (min. 6 characters)"
+                placeholder={
+                  authMode === "update-password"
+                    ? "New password (min. 6 characters)"
+                    : "Password (min. 6 characters)"
+                }
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </label>
           )}
           <button className="primary-btn full" type="submit" disabled={submitting}>
-            {authMode === "login"
-              ? "Sign in"
-              : authMode === "signup"
-                ? "Create account"
-                : "Send reset link"}
+            {authMode === "update-password"
+              ? "Update password"
+              : authMode === "login"
+                ? "Sign in"
+                : authMode === "signup"
+                  ? "Create account"
+                  : "Send reset link"}
           </button>
         </form>
         {authMessage && (
@@ -83,18 +108,20 @@ export default function AuthModal({ hasSupabase, onSignIn, onSignUp, onResetPass
             {authMessage}
           </div>
         )}
-        <button
-          type="button"
-          className="text-link centered"
-          onClick={() => {
-            setAuthMode(authMode === "login" ? "signup" : "login");
-            setAuthMessage("");
-          }}
-        >
-          {authMode === "login"
-            ? "New here? Create an account"
-            : "Already have an account? Sign in"}
-        </button>
+        {authMode !== "update-password" && (
+          <button
+            type="button"
+            className="text-link centered"
+            onClick={() => {
+              setAuthMode(authMode === "login" ? "signup" : "login");
+              setAuthMessage("");
+            }}
+          >
+            {authMode === "login"
+              ? "New here? Create an account"
+              : "Already have an account? Sign in"}
+          </button>
+        )}
         {authMode === "login" && (
           <button
             type="button"

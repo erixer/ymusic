@@ -6,6 +6,7 @@ import TrackCard from "../../src/components/TrackCard.jsx";
 import PlayerBar from "../../src/features/music-player/PlayerBar.jsx";
 import CreatePlaylistModal from "../../src/features/playlists/CreatePlaylistModal.jsx";
 import AuthModal from "../../src/features/authentication/AuthModal.jsx";
+import ProtectedRoute from "../../src/components/shared/ProtectedRoute.jsx";
 
 const sampleTrack = {
   id: "jfKfPfyJRdk",
@@ -121,5 +122,35 @@ describe("UI Components", () => {
     await user.click(screen.getByRole("button", { name: /forgot password/i }));
     await user.click(screen.getByRole("button", { name: /send reset link/i }));
     expect(onResetPassword).toHaveBeenCalledWith("user@example.com");
+  });
+
+  it("ProtectedRoute gates private content until authenticated", async () => {
+    const user = userEvent.setup();
+    const onRequestAuth = vi.fn();
+
+    const { rerender } = render(
+      <ProtectedRoute
+        isAuthenticated={false}
+        loading={false}
+        onRequestAuth={onRequestAuth}
+      >
+        <div>Secret Playlist Content</div>
+      </ProtectedRoute>
+    );
+
+    expect(screen.queryByText("Secret Playlist Content")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /sign in to continue/i }));
+    expect(onRequestAuth).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ProtectedRoute
+        isAuthenticated
+        loading={false}
+        onRequestAuth={onRequestAuth}
+      >
+        <div>Secret Playlist Content</div>
+      </ProtectedRoute>
+    );
+    expect(screen.getByText("Secret Playlist Content")).toBeInTheDocument();
   });
 });

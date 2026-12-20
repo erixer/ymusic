@@ -31,6 +31,6 @@ Never trust frontend authorization alone. Protected backend endpoints use `serve
 
 ## Authorization Model
 
-- **Frontend**: Controls UI state (Sign in vs Sign out buttons, profile indicator).
-- **Backend**: Derives `actor_user_id` strictly from `req.user.id` verified via Supabase Auth.
-- **Database**: PostgreSQL RLS in `supabase/schema.sql` enforces strict per-user isolation on `playlists`, `playlist_tracks`, `favorites`, and `audit_logs`.
+- **Frontend (`AuthProvider` + `ProtectedRoute`)**: `src/app/providers/AuthProvider.jsx` manages session state and detects `PASSWORD_RECOVERY` links (opening `AuthModal` in `"update-password"` mode). `src/components/shared/ProtectedRoute.jsx` gates `Your Library`, `Favorites`, and `Playlists` when Supabase Auth is configured.
+- **Backend (`requireAuth`)**: Protected routes (`GET /api/auth/me`, `GET /api/audit/me`) verify Bearer JWTs via `supabase.auth.getUser(token)` and derive `actor_user_id` strictly from `req.user.id` (never trusting `user_metadata` or client payloads).
+- **Database (RLS)**: PostgreSQL RLS in `supabase/schema.sql` enforces strict per-user isolation using `(select auth.uid()) = user_id` on `playlists`, `playlist_tracks`, `favorites`, and `audit_logs`.

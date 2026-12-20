@@ -4,6 +4,7 @@ import Sidebar from "../components/Sidebar.jsx";
 import MobileNavbar from "../components/MobileNavbar.jsx";
 import YouTubePlayer from "../components/YouTubePlayer.jsx";
 import TrackGrid from "../components/shared/TrackGrid.jsx";
+import ProtectedRoute from "../components/shared/ProtectedRoute.jsx";
 import Toast from "../components/shared/Toast.jsx";
 import SearchBar from "../features/music-search/SearchBar.jsx";
 import AuthModal from "../features/authentication/AuthModal.jsx";
@@ -28,6 +29,9 @@ const COLLECTION_PAGES = [
   NAV_PAGES.LIBRARY,
   NAV_PAGES.PLAYLISTS
 ];
+
+/** @type {string[]} */
+const PROTECTED_PAGES = [NAV_PAGES.FAVORITES, NAV_PAGES.LIBRARY, NAV_PAGES.PLAYLISTS];
 
 export default function App() {
   const [page, setPage] = useState(/** @type {string} */ (NAV_PAGES.HOME));
@@ -55,7 +59,7 @@ export default function App() {
   }, []);
 
   const auth = useAuth();
-  const library = useLibrary();
+  const library = useLibrary(auth.user);
   const discovery = useMusicDiscovery();
   const playerState = usePlayer({
     queue: library.queue,
@@ -333,58 +337,67 @@ export default function App() {
 
           {COLLECTION_PAGES.includes(page) && (
             <section className="section-block">
-              <div className="section-head">
-                <div>
-                  <span className="eyebrow">YOUR COLLECTION</span>
-                  <h2>
-                    {page === NAV_PAGES.TRENDING
-                      ? "Top music videos"
-                      : page === NAV_PAGES.PLAYLISTS && activePlaylist
-                        ? activePlaylist.name
-                        : page}
-                  </h2>
+              <ProtectedRoute
+                requireAuth={auth.hasSupabase && PROTECTED_PAGES.includes(page)}
+                isAuthenticated={auth.isAuthenticated}
+                loading={auth.loading}
+                title={`Sign in to view ${page}`}
+                description="Sign in with your Supabase account to access your protected library, playlists, and favorites."
+                onRequestAuth={() => setAuthOpen(true)}
+              >
+                <div className="section-head">
+                  <div>
+                    <span className="eyebrow">YOUR COLLECTION</span>
+                    <h2>
+                      {page === NAV_PAGES.TRENDING
+                        ? "Top music videos"
+                        : page === NAV_PAGES.PLAYLISTS && activePlaylist
+                          ? activePlaylist.name
+                          : page}
+                    </h2>
+                  </div>
+                  {page === NAV_PAGES.PLAYLISTS && (
+                    <button
+                      type="button"
+                      className="primary-btn small"
+                      onClick={() => setShowPlaylistForm(true)}
+                    >
+                      <Plus size={16} /> New playlist
+                    </button>
+                  )}
                 </div>
                 {page === NAV_PAGES.PLAYLISTS && (
-                  <button
-                    type="button"
-                    className="primary-btn small"
-                    onClick={() => setShowPlaylistForm(true)}
-                  >
-                    <Plus size={16} /> New playlist
-                  </button>
+                  <PlaylistSection
+                    playlists={library.playlists}
+                    selectedPlaylistId={selectedPlaylistId}
+                    onSelectPlaylist={setSelectedPlaylistId}
+                    onDeletePlaylist={(id) => {
+                      if (selectedPlaylistId === id) setSelectedPlaylistId(null);
+                      library.deletePlaylist(id);
+                      showToast("Playlist deleted");
+                    }}
+                  />
                 )}
-              </div>
-              {page === NAV_PAGES.PLAYLISTS && (
-                <PlaylistSection
-                  playlists={library.playlists}
-                  selectedPlaylistId={selectedPlaylistId}
-                  onSelectPlaylist={setSelectedPlaylistId}
-                  onDeletePlaylist={(id) => {
-                    if (selectedPlaylistId === id) setSelectedPlaylistId(null);
-                    library.deletePlaylist(id);
-                    showToast("Playlist deleted");
-                  }}
+                <TrackGrid
+                  tracks={displayItems}
+                  {...gridProps}
+                  onRemoveFromPlaylist={
+                    page === NAV_PAGES.PLAYLISTS && activePlaylist
+                      ? (track) => {
+                          library.removeFromPlaylist(activePlaylist.id, track.id);
+                          showToast(`Removed from "${activePlaylist.name}"`);
+                        }
+                      : undefined
+                  }
                 />
-              )}
-              <TrackGrid
-                tracks={displayItems}
-                {...gridProps}
-                onRemoveFromPlaylist={
-                  page === NAV_PAGES.PLAYLISTS && activePlaylist
-                    ? (track) => {
-                        library.removeFromPlaylist(activePlaylist.id, track.id);
-                        showToast(`Removed from "${activePlaylist.name}"`);
-                      }
-                    : undefined
-                }
-              />
-              {!displayItems.length && (
-                <div className="empty-state">
-                  <Headphones size={28} />
-                  <b>Nothing here yet</b>
-                  <span>Search for music and add tracks to your collection.</span>
-                </div>
-              )}
+                {!displayItems.length && (
+                  <div className="empty-state">
+                    <Headphones size={28} />
+                    <b>Nothing here yet</b>
+                    <span>Search for music and add tracks to your collection.</span>
+                  </div>
+                )}
+              </ProtectedRoute>
             </section>
           )}
 
@@ -488,13 +501,18 @@ export default function App() {
         />
       )}
 
-      {authOpen && (
+      {(authOpen || auth.isRecoveryMode) && (
         <AuthModal
           hasSupabase={auth.hasSupabase}
+          initialMode={auth.isRecoveryMode ? "update-password" : "login"}
           onSignIn={auth.signIn}
           onSignUp={auth.signUp}
           onResetPassword={auth.resetPassword}
-          onClose={() => setAuthOpen(false)}
+          onUpdatePassword={auth.updatePassword}
+          onClose={() => {
+            setAuthOpen(false);
+            auth.clearRecoveryMode();
+          }}
         />
       )}
 

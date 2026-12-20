@@ -107,6 +107,25 @@ export async function requestPasswordReset(input) {
 }
 
 /**
+ * Updates the signed-in user's password (used after clicking a Supabase PASSWORD_RECOVERY email link).
+ * @param {string} newPassword
+ */
+export async function updateUserPassword(newPassword) {
+  if (typeof newPassword !== "string" || newPassword.length < 6) {
+    return { error: "Password must be at least 6 characters." };
+  }
+  if (!hasSupabase || !supabase) {
+    return { error: "Supabase belum dikonfigurasi." };
+  }
+
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) {
+    return { error: error.message };
+  }
+  return { message: "Kata sandi berhasil diperbarui." };
+}
+
+/**
  * Signs out the current user and logs an audit event.
  */
 export async function signOutUser() {

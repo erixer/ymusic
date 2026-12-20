@@ -85,6 +85,28 @@ describe("Security verification suite", () => {
     expect(bobLogs.body.items).toHaveLength(0);
   });
 
+  it("enforces authentication on GET /api/auth/me protected route", async () => {
+    const verifyToken = vi.fn(async (token) => {
+      if (token === "valid-jwt") return { id: "user-123", email: "me@example.com", role: "authenticated" };
+      return null;
+    });
+
+    const { app } = createApp({
+      envOverride: loadEnv({ NODE_ENV: "test", LOG_LEVEL: "silent" }),
+      verifyToken
+    });
+
+    const unauth = await request(app).get("/api/auth/me");
+    expect(unauth.status).toBe(401);
+
+    const authed = await request(app)
+      .get("/api/auth/me")
+      .set("Authorization", "Bearer valid-jwt");
+    expect(authed.status).toBe(200);
+    expect(authed.body.authenticated).toBe(true);
+    expect(authed.body.user.id).toBe("user-123");
+  });
+
   it("rejects invalid audit payloads, SQLi-like resource types, and oversized bodies", async () => {
     const { app } = createApp({
       envOverride: loadEnv({ NODE_ENV: "test", REQUEST_BODY_LIMIT: "1kb", LOG_LEVEL: "silent" })

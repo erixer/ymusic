@@ -120,3 +120,9 @@ Returns up to 50 recent audit events belonging exclusively to the authenticated 
 
 - **Auth**: Required Bearer JWT (`requireAuth`). Returns `401 AUTHENTICATION_ERROR` when missing or invalid.
 - **Response `200 OK`**: `{ "items": [ ... ] }`
+
+### `GET /api/auth/me`
+Verifies the caller's Supabase Bearer JWT on the server (`supabase.auth.getUser`) and returns the authenticated user's identity.
+
+- **Auth**: Required Bearer JWT (`requireAuth`). Returns `401 AUTHENTICATION_ERROR` when missing or invalid.
+- **Response `200 OK`**: `{ "authenticated": true, "user": { "id": "...", "email": "...", "role": "authenticated" }, "requestId": "..." }`

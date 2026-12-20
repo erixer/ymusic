@@ -1420,6 +1420,21 @@ button {
   font-size: 13px;
 }
 
+.protected-gate {
+  min-height: 220px;
+  gap: 12px;
+}
+
+.protected-lock {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(183, 239, 88, 0.14);
+  color: #b7ef58;
+  display: grid;
+  place-items: center;
+}
+
 .error-banner {
   background: #3a2022;
   border: 1px solid #70383b;

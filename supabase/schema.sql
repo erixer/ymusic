@@ -96,7 +96,8 @@ create table if not exists public.youtube_query_cache (
   query_value text not null default '',
   video_ids text[] not null default '{}',
   next_page_token text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
 create index if not exists idx_youtube_query_cache_type
@@ -122,13 +123,13 @@ drop policy if exists "Users insert own audit logs" on public.audit_logs;
 drop policy if exists "Public read cached youtube tracks" on public.youtube_tracks;
 drop policy if exists "Public read cached youtube queries" on public.youtube_query_cache;
 
--- Playlists: strict owner-only CRUD
+-- Playlists: strict owner-only CRUD using (select auth.uid()) for initPlan performance
 create policy "Users manage own playlists"
   on public.playlists
   for all
   to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 -- Playlist Tracks: owner-only CRUD AND verifies parent playlist ownership
 create policy "Users manage own playlist tracks"
@@ -136,17 +137,17 @@ create policy "Users manage own playlist tracks"
   for all
   to authenticated
   using (
-    auth.uid() = user_id
+    (select auth.uid()) = user_id
     and exists (
       select 1 from public.playlists p
-      where p.id = playlist_id and p.user_id = auth.uid()
+      where p.id = playlist_id and p.user_id = (select auth.uid())
     )
   )
   with check (
-    auth.uid() = user_id
+    (select auth.uid()) = user_id
     and exists (
       select 1 from public.playlists p
-      where p.id = playlist_id and p.user_id = auth.uid()
+      where p.id = playlist_id and p.user_id = (select auth.uid())
     )
   );
 
@@ -155,8 +156,8 @@ create policy "Users manage own favorites"
   on public.favorites
   for all
   to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 -- Audit Logs: users may ONLY read their own records and append records for themselves.
 -- UPDATE and DELETE are intentionally omitted so ordinary users cannot alter or erase audit history.
@@ -164,13 +165,13 @@ create policy "Users read own audit logs"
   on public.audit_logs
   for select
   to authenticated
-  using (auth.uid() = actor_user_id);
+  using ((select auth.uid()) = actor_user_id);
 
 create policy "Users insert own audit logs"
   on public.audit_logs
   for insert
   to authenticated
-  with check (auth.uid() = actor_user_id);
+  with check ((select auth.uid()) = actor_user_id);
 
 -- YouTube Catalog Cache: read-only for clients; writes are server-only via service_role
 create policy "Public read cached youtube tracks"
@@ -184,6 +185,28 @@ create policy "Public read cached youtube queries"
   for select
   to anon, authenticated
   using (true);
+
+-- Least-privilege table grants for Supabase Data API (RLS enforced on all tables)
+revoke all on public.playlists from anon, authenticated;
+revoke all on public.playlist_tracks from anon, authenticated;
+revoke all on public.favorites from anon, authenticated;
+revoke all on public.audit_logs from anon, authenticated;
+revoke all on public.youtube_tracks from anon, authenticated;
+revoke all on public.youtube_query_cache from anon, authenticated;
+
+grant select, insert, update, delete on public.playlists to authenticated;
+grant select, insert, update, delete on public.playlist_tracks to authenticated;
+grant select, insert, update, delete on public.favorites to authenticated;
+grant select, insert on public.audit_logs to authenticated;
+grant select on public.youtube_tracks to anon, authenticated;
+grant select on public.youtube_query_cache to anon, authenticated;
+
+grant select, insert, update, delete on public.playlists to service_role;
+grant select, insert, update, delete on public.playlist_tracks to service_role;
+grant select, insert, update, delete on public.favorites to service_role;
+grant select, insert, update, delete on public.audit_logs to service_role;
+grant select, insert, update, delete on public.youtube_tracks to service_role;
+grant select, insert, update, delete on public.youtube_query_cache to service_role;
 
 -- ============================================================================
 -- Retention Policy Helper (90-day default retention for audit_logs)

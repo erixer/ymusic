@@ -21,6 +21,14 @@ export function deduplicateTracks(items) {
 }
 
 /**
+ * Escapes `%` and `_` for safe PostgreSQL ILIKE substring queries.
+ * @param {string} raw
+ */
+function escapeLikePattern(raw) {
+  return raw.replace(/[%_\\]/g, "\\$&");
+}
+
+/**
  * Persistent, deduplicated catalog repository for YouTube API results.
  * - Uses Supabase PostgreSQL (`youtube_tracks` + `youtube_query_cache`) when `supabaseServiceRoleKey` is configured.
  * - Falls back to a persistent local JSON database (`server/data/youtube-catalog.json`) when running locally without service role.
@@ -50,7 +58,7 @@ export class CatalogRepository {
           })
         : null;
 
-    /** @type {{ tracks: Record<string, Record<string, any>>, queries: Record<string, { queryType: string, queryValue: string, videoIds: string[], nextPageToken: string | null, createdAt: string }> }} */
+    /** @type {{ tracks: Record<string, Record<string, any>>, queries: Record<string, { queryType: string, queryValue: string, videoIds: string[], nextPageToken: string | null, createdAt: string, updatedAt: string }> }} */
     this.localDb = { tracks: {}, queries: {} };
     this.loadLocalDb();
   }
@@ -108,24 +116,47 @@ export class CatalogRepository {
   }
 
   /**
-   * Looks up a previously stored query result in the database.
-   * Returns `null` if the query has never been fetched before.
-   * @param {string} cacheKey
-   * @returns {Promise<{ items: Array<Record<string, any>>, nextPageToken?: string | null } | null>}
+   * Checks whether an ISO timestamp is stale relative to `maxAgeMs`.
+   * @param {string | null | undefined} timestamp
+   * @param {number | undefined} maxAgeMs
    */
-  async findQuery(cacheKey) {
+  isExpired(timestamp, maxAgeMs) {
+    if (!maxAgeMs || maxAgeMs <= 0) return false;
+    if (!timestamp) return true;
+    const ms = Date.parse(timestamp);
+    if (!Number.isFinite(ms)) return true;
+    return Date.now() - ms >= maxAgeMs;
+  }
+
+  /**
+   * Looks up a previously stored query result in the database.
+   * When `maxAgeMs` is supplied (e.g. 24h for daily trending/recommend refresh),
+   * returns `null` once expired so the caller performs its daily update.
+   * @param {string} cacheKey
+   * @param {{ maxAgeMs?: number }} [options]
+   * @returns {Promise<{ items: Array<Record<string, any>>, nextPageToken?: string | null, updatedAt?: string } | null>}
+   */
+  async findQuery(cacheKey, { maxAgeMs } = {}) {
     if (this.client) {
       try {
         const { data: queryRow, error: queryErr } = await this.client
           .from("youtube_query_cache")
-          .select("video_ids, next_page_token")
+          .select("video_ids, next_page_token, updated_at, created_at")
           .eq("cache_key", cacheKey)
           .maybeSingle();
 
         if (!queryErr && queryRow) {
+          const stamp = queryRow.updated_at || queryRow.created_at;
+          if (this.isExpired(stamp, maxAgeMs)) {
+            return null;
+          }
           const ids = Array.isArray(queryRow.video_ids) ? queryRow.video_ids : [];
           if (!ids.length) {
-            return { items: [], nextPageToken: queryRow.next_page_token || null };
+            return {
+              items: [],
+              nextPageToken: queryRow.next_page_token || null,
+              updatedAt: stamp
+            };
           }
           const { data: trackRows, error: trackErr } = await this.client
             .from("youtube_tracks")
@@ -137,6 +168,7 @@ export class CatalogRepository {
             const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
             return {
               items: ordered,
+              updatedAt: stamp,
               ...(queryRow.next_page_token !== undefined
                 ? { nextPageToken: queryRow.next_page_token }
                 : {})
@@ -151,12 +183,18 @@ export class CatalogRepository {
     const localEntry = this.localDb.queries[cacheKey];
     if (!localEntry) return null;
 
+    const localStamp = localEntry.updatedAt || localEntry.createdAt;
+    if (this.isExpired(localStamp, maxAgeMs)) {
+      return null;
+    }
+
     const ordered = localEntry.videoIds
       .map((id) => this.localDb.tracks[id])
       .filter(Boolean);
 
     return {
       items: ordered,
+      updatedAt: localStamp,
       ...(localEntry.nextPageToken !== undefined
         ? { nextPageToken: localEntry.nextPageToken }
         : {})
@@ -164,42 +202,108 @@ export class CatalogRepository {
   }
 
   /**
-   * Persists tracks and query mapping without duplicating existing tracks or queries.
+   * Searches directly inside stored `youtube_tracks` by title or channel name.
+   * Allows serving searches directly from the database without calling YouTube API
+   * whenever matching tracks already exist.
+   * @param {string} rawQuery
+   * @param {number} [limit]
+   * @returns {Promise<Array<Record<string, any>>>}
+   */
+  async searchTracksInDb(rawQuery, limit = 20) {
+    const q = String(rawQuery || "").trim();
+    if (q.length < 2) return [];
+
+    if (this.client) {
+      try {
+        const pattern = `%${escapeLikePattern(q)}%`;
+        const { data, error } = await this.client
+          .from("youtube_tracks")
+          .select("*")
+          .or(`title.ilike.${pattern},channel_title.ilike.${pattern}`)
+          .order("created_at", { ascending: false })
+          .limit(limit);
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          return data.map((row) => this.mapDbRowToTrack(row));
+        }
+      } catch (err) {
+        this.logger?.error("Supabase track search failed", { error: err?.message });
+      }
+    }
+
+    const lower = q.toLowerCase();
+    const tokens = lower.split(/\s+/).filter(Boolean);
+    const matches = Object.values(this.localDb.tracks).filter((track) => {
+      const haystack = `${track.title || ""} ${track.channelTitle || ""}`.toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
+    });
+
+    return matches.slice(0, limit);
+  }
+
+  /**
+   * Persists tracks and query mapping without duplicating existing tracks.
+   * Existing `video_id` rows are skipped (`ON CONFLICT DO NOTHING`), while only brand-new
+   * tracks are added. When `updateExistingQuery` is true (e.g. daily trending refresh),
+   * updates `youtube_query_cache.video_ids` and `updated_at`.
    * @param {{
    *   cacheKey: string,
    *   queryType: "search" | "trending" | "recommend",
    *   queryValue: string,
    *   items: Array<Record<string, any>>,
-   *   nextPageToken?: string | null
+   *   nextPageToken?: string | null,
+   *   updateExistingQuery?: boolean
    * }} payload
    */
-  async saveQuery({ cacheKey, queryType, queryValue, items, nextPageToken = null }) {
+  async saveQuery({
+    cacheKey,
+    queryType,
+    queryValue,
+    items,
+    nextPageToken = null,
+    updateExistingQuery = false
+  }) {
     const uniqueItems = deduplicateTracks(items);
     const videoIds = uniqueItems.map((t) => t.id);
+    const nowIso = new Date().toISOString();
+    let insertedTracks = 0;
+    let skippedTracks = 0;
 
-    // 1. Persist to Supabase PostgreSQL (ON CONFLICT DO NOTHING — zero duplicates)
+    // 1. Persist to Supabase PostgreSQL (ON CONFLICT (video_id) DO NOTHING — zero duplicate tracks)
     if (this.client) {
       try {
         if (uniqueItems.length > 0) {
-          const trackRows = uniqueItems.map((t) => ({
-            video_id: t.id,
-            title: t.title,
-            channel_title: t.channelTitle || "Unknown artist",
-            description: t.description || "",
-            thumbnail: t.thumbnail || "",
-            published_at: t.publishedAt || null,
-            view_count: t.viewCount ?? null,
-            url: t.url || `https://www.youtube.com/watch?v=${t.id}`
-          }));
-
-          const { error: trackErr } = await this.client
+          const { data: existingRows } = await this.client
             .from("youtube_tracks")
-            .upsert(trackRows, { onConflict: "video_id", ignoreDuplicates: true });
+            .select("video_id")
+            .in("video_id", videoIds);
 
-          if (trackErr) {
-            this.logger?.error("Failed to save youtube_tracks to Supabase", {
-              errorCode: trackErr.code
-            });
+          const existingIds = new Set((existingRows || []).map((r) => r.video_id));
+          const newTracks = uniqueItems.filter((t) => !existingIds.has(t.id));
+          insertedTracks = newTracks.length;
+          skippedTracks = uniqueItems.length - newTracks.length;
+
+          if (newTracks.length > 0) {
+            const trackRows = newTracks.map((t) => ({
+              video_id: t.id,
+              title: t.title,
+              channel_title: t.channelTitle || "Unknown artist",
+              description: t.description || "",
+              thumbnail: t.thumbnail || "",
+              published_at: t.publishedAt || null,
+              view_count: t.viewCount ?? null,
+              url: t.url || `https://www.youtube.com/watch?v=${t.id}`
+            }));
+
+            const { error: trackErr } = await this.client
+              .from("youtube_tracks")
+              .upsert(trackRows, { onConflict: "video_id", ignoreDuplicates: true });
+
+            if (trackErr) {
+              this.logger?.error("Failed to save new youtube_tracks to Supabase", {
+                errorCode: trackErr.code
+              });
+            }
           }
         }
 
@@ -209,9 +313,10 @@ export class CatalogRepository {
             query_type: queryType,
             query_value: queryValue,
             video_ids: videoIds,
-            next_page_token: nextPageToken
+            next_page_token: nextPageToken,
+            updated_at: nowIso
           },
-          { onConflict: "cache_key", ignoreDuplicates: true }
+          { onConflict: "cache_key", ignoreDuplicates: !updateExistingQuery }
         );
 
         if (queryErr) {
@@ -224,22 +329,31 @@ export class CatalogRepository {
       }
     }
 
-    // 2. Persist to local deduplicated store (skip already existing track IDs & cache keys)
+    // 2. Persist to local deduplicated store (skip already existing track IDs)
     let dirty = false;
+    let localInserted = 0;
     for (const item of uniqueItems) {
       if (!this.localDb.tracks[item.id]) {
         this.localDb.tracks[item.id] = item;
+        localInserted += 1;
         dirty = true;
       }
     }
 
-    if (!this.localDb.queries[cacheKey]) {
+    if (!this.client) {
+      insertedTracks = localInserted;
+      skippedTracks = uniqueItems.length - localInserted;
+    }
+
+    if (!this.localDb.queries[cacheKey] || updateExistingQuery) {
+      const existingCreated = this.localDb.queries[cacheKey]?.createdAt || nowIso;
       this.localDb.queries[cacheKey] = {
         queryType,
         queryValue,
         videoIds,
         nextPageToken,
-        createdAt: new Date().toISOString()
+        createdAt: existingCreated,
+        updatedAt: nowIso
       };
       dirty = true;
     }
@@ -247,6 +361,8 @@ export class CatalogRepository {
     if (dirty) {
       this.flushLocalDb();
     }
+
+    return { insertedTracks, skippedTracks };
   }
 
   /**

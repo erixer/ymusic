@@ -2,6 +2,7 @@ import { Router } from "express";
 import { createMusicRoutes } from "./music.routes.js";
 import { createAuditRoutes } from "./audit.routes.js";
 import { createHealthRoutes } from "./health.routes.js";
+import { createAuthRoutes } from "./auth.routes.js";
 
 /**
  * Mounts all API sub-routers under `/api`.
@@ -29,6 +30,7 @@ export function createApiRouter({
   const router = Router();
 
   router.use("/", createHealthRoutes({ controller: healthController }));
+  router.use("/auth", createAuthRoutes({ requireAuth }));
   router.use(
     "/audit",
     createAuditRoutes({ controller: auditController, optionalAuth, requireAuth, auditRateLimiter })

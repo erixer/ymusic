@@ -139,5 +139,14 @@ export function createApp(options = {}) {
     })
   );
 
-  return { app, config, appLogger, auditService, auditRepository, catalogRepository, cache };
+  return {
+    app,
+    config,
+    appLogger,
+    auditService,
+    auditRepository,
+    catalogRepository,
+    youtubeService,
+    cache
+  };
 }
